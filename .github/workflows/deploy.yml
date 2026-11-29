@@ -264,9 +264,8 @@ jobs:
               exit 1
             fi
             # 튜닝값(비시크릿)은 여기 고정 - 시크릿이 아니라 SSM 에 두지 않는다.
-            # 640m 는 JVM 서버급 판정(1792MB) 미만이라 GC 를 비우면 Serial 이 골라지고, 한도만 올려도 G1 으로 조용히 바뀐다.
-            #   스왑 0 이라 힙 밖 몫(약 190m)이 작은 Serial 을 명시로 고정한다. 멈춤이 문제로 측정되면 그때 G1 을 검토한다(#115).
-            echo "JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError" >> "$ENV_FILE"
+            # 640m 는 서버급 판정(1792MB) 미만이라 GC 를 비우면 Serial 이 골라진다. 힙 상한과 힙 밖 몫(약 140m)이 한도 안에 들어가야 한다(#166).
+            echo "JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError" >> "$ENV_FILE"
             # 관측 배선(비시크릿): 트레이스는 박스 로컬 Alloy(4318, 아래 --add-host 의 host-gateway 경유)로
             # push 하고, 로그는 공통 Loki 파이프라인이 전제하는 ECS JSON 으로 낸다. 아래 --label piki.* 와
             # 함께 관측 계약(TeamPiKi/infra contracts/observability.md)을 이룬다.
