@@ -22,7 +22,7 @@ class HeifDecoderTest {
 
     private static final String SAMPLE = "/image-sample-887x404.heic";
 
-    private final HeifDecoder decoder = new HeifDecoder(HeifProperties.defaults());
+    private final HeifDecoder decoder = new HeifDecoder(HeifPropertiesTest.boundDefaults());
 
     @Test
     @DisplayName("첫 박스가 ftyp 인 바이트만 HEIF 로 본다")
