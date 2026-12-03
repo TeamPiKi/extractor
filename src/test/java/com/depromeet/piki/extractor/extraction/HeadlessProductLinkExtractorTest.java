@@ -246,14 +246,18 @@ class HeadlessProductLinkExtractorTest {
     }
 
     @Test
-    @DisplayName("신원은 렌더 경계까지 그대로 전달된다")
-    void identityReachesRenderer() {
+    @DisplayName("허락·신원·차단 도메인은 렌더 경계까지 그대로 전달된다")
+    void requestPolicyReachesRenderer() {
         StubHeadlessRenderer renderer = new StubHeadlessRenderer();
         renderer.build = l -> List.of(hop(mobile, 200, "", product("상품", 1_000)));
         DeclaredIdentity identity = DeclaredIdentity.fromRequest("Foo/2.0");
 
-        extractorWith(renderer).extract(link, false, null, identity, BlockedDomains.NONE);
+        BlockedDomains blockedDomains = BlockedDomains.fromRequest(List.of("blocked.example"));
 
+        extractorWith(renderer).extract(link, true, null, identity, blockedDomains);
+
+        assertEquals(Boolean.TRUE, renderer.lastAuthorized);
         assertEquals(identity, renderer.lastIdentity);
+        assertEquals(blockedDomains, renderer.lastBlockedDomains);
     }
 }

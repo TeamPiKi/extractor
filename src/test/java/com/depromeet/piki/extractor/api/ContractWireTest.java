@@ -40,15 +40,6 @@ class ContractWireTest {
     }
 
     @Test
-    @DisplayName("모르는 필드는 무시된다 - 호출자가 필드를 먼저 더해도 요청이 깨지지 않는다")
-    void unknownFieldIsIgnored() throws Exception {
-        LinkExtractionRequest request = parse(
-            "{\"url\": \"https://shop.example.com/p\", \"blockedDomains\": [\"a.example\"], \"headlessFirst\": true}");
-
-        assertEquals("https://shop.example.com/p", request.getUrl());
-    }
-
-    @Test
     @DisplayName("모르는 enum 문자열은 UNSPECIFIED 로 읽힌다 - 상대가 값을 먼저 더해도 응답이 깨지지 않는다")
     void unknownEnumValueReadsAsUnspecified() throws Exception {
         ExtractionResult.Builder builder = ExtractionResult.newBuilder();

@@ -16,70 +16,24 @@
 | 8 | 일급 컬렉션(`Participants`·`Votes`) | **보류(사례 발생 시 채택)** | 현재 컬렉션 불변식을 가진 도메인 개념이 없다. 생기면 이 패턴을 쓴다. |
 | 9 | `TimeProvider` 포트로 시간 주입, 도메인은 `now` 파라미터 수령 | **보류(사례 발생 시 채택)** | 현재 시간 의존 도메인 로직이 없다. 생기면 `Instant.now()` 직접 호출 대신 이 패턴을 쓴다. |
 | 10 | 파라미터·로컬변수 `final` 전면 | **기각** | 시그니처 노이즈 대비 이득이 작고 repo 관례가 아니다. 불변은 record·불변 컬렉션으로 표현한다. |
-| 11 | 주석 최소주의(151개 파일 중 Javadoc 6개) | **기각 — "왜" Javadoc 자산 유지** | 이 repo 의 "왜" 주석은 CLAUDE.md 가 자산으로 선언한 차별점이다(포팅 근거·계약 경계·보안 근거). 그 방향으로 줄이지 않는다. 단 시그니처 재진술 `@param` 같은 "무엇" 주석은 노이즈로 제거한다(§2). |
+| 11 | 주석 최소주의(151개 파일 중 Javadoc 6개) | **기각 — "왜" Javadoc 자산 유지** | 이 repo 의 "왜" 주석은 CLAUDE.md 가 자산으로 선언한 차별점이다(포팅 근거·계약 경계·보안 근거). 그 방향으로 줄이지 않는다. 단 시그니처 재진술 `@param` 같은 "무엇" 주석은 노이즈로 제거한다. |
 | 12 | 테스트: @DisplayName 한국어 · AssertJ 전면 · Mockito 계층 · @BeforeEach 적극 | **부분 채택(이미 부합) / 나머지 기각** | @DisplayName 한국어 한 문장은 이미 규약. Mockito 는 기각(stub 우선 규율이 검토한 관례보다 강하고 유지 가치가 있다). @BeforeEach 금지 유지(각 테스트 자기완결). AssertJ 는 현행대로 컬렉션·객체 그래프 비교에만. given-when-then 주석은 강제하지 않되 긴 테스트에서 허용. |
 | 13 | 메서드 명명: `validate~`(생성 시)·`ensure~`(사용 시)·`obtain~`(찾고 없으면 throw)·`markAs~`(상태전이) | **채택(새 코드 기준)** | 검증 계열 명명의 일관성은 가져갈 가치가 있다. 단 기존 코드 일괄 개명은 하지 않는다 — 포팅 파리티 기간엔 새로 쓰는 코드부터 적용. |
 
-## 2. 이번 /code-review 결과의 결정
+## 2. 주석·문서 작업의 원칙
 
-xhigh 리뷰(파인더 10 앵글 → 검증 → 스윕)로 확정 15건 + 백로그 후보를 얻었고, 아래처럼 처리했다.
+- **SSOT 주석 정리는 전수로 마감한다.** 한 곳에서 수치를 지웠으면 같은 수치를 grep 으로 모두 찾는다. 남은 쪽이 낡은 주석이 된다.
+- **"왜" 주석을 지우기 전에 정본을 확인한다.** 같은 근거가 선언부 Javadoc 에 있으면 지우고, 없으면 남긴다.
+- **주석 일괄 전환은 세 가지로 마감한다.** 주석을 뺀 소스가 전후 동일, `./gradlew test` 통과, `./gradlew javadoc` error 0. 첫 시도에서 필드 선언 한 줄이 함께 지워져 빌드가 깨졌다.
 
-> **2026-07-23 갱신**: 첫 스타일 패스 워킹트리는 폐기됐고, 그 뒤 ① Lombok `@RequiredArgsConstructor` 전환(§1-4)과 ② 주석 전환 재작업(§3)이 순서대로 적용됐다. 아래 표 중 **주석에 관한 항목**(javadoc 태스크 수정·SSOT 정리·중복 제거·왜-주석 보존)은 §3 에서 되살아나 현재 코드에 살아 있다. 반면 **코드를 건드리는 항목**은 §3 이 주석 전용 패스였으므로 아직 미반영이다 — `ProductImage` 파생 역맵(§4-4), `bytes()` 이중 방어 복사 제거·`maskUrls` 정규식 사전 컴파일, Gemini 타임아웃·`max-llm-chars` 의 `@ConfigurationProperties` 외부화. 이 셋은 다음 코드 작업의 후보다.
+## 3. 남은 할 일
 
-### 적용 완료
+2026-12-04 에 코드와 대조했다. 끝난 항목은 지웠고 이력은 git 에 있다.
 
-| 분류 | 내용 |
-|---|---|
-| 컴파일 깨짐 | `HttpHeadlessRenderer` 의 `restClient` 필드 선언이 주석 전환 중 삭제 → 복구 |
-| javadoc 태스크 실패 | 미이스케이프 `<...>` 2곳(`HeadlessExtractionProperties.baseUrl`·`ZstdDictionaries`)과 Javadoc 본문 줄머리 `@DefaultValue` 오파싱(`GeminiProperties.Retry`) → `{@code}` 로 수정. `./gradlew javadoc` 통과 확인 |
-| 왜-주석 복원 | `GeminiHtmlExtractorE2ETest` 생존성 테스트의 근거 문장(인증·스키마·직렬화·모델) 복원 |
-| SSOT 주석 정리 완결 | 반쪽 적용됐던 정리를 전수 마감: `HeadlessRenderException` 의 attempt 상한(2) 2곳, `FetchProperties` 3MB, `HeadlessExtractionProperties` 55s/30s/실측치, `GeminiRetry` 재시도 대상 열거, `ExtractionErrorCode` 4개 상수의 확정/일시 분류(정본=예외 팩토리 permanent 로 포인터화) |
-| Javadoc 중복·재진술 제거 | 시그니처 재진술 `@param`·클래스 Javadoc 과의 이중 기술 8곳(`LinkExtractionRequest`·`ImageExtractionRequest`·`S3Properties`·`StoredImage`·`ImageExtraction`·`ExtractionFailureResponse`·`ImageStorageException` 생성자·`GeminiImageRequest` ofType/MINIMAL_THINKING) |
-| 파생으로 단일화 | `ProductImage.mimeTypeOfExtension` 의 하드코딩 switch 를 `MIME_TO_EXTENSION` 파생 역맵으로 교체("jpeg" 별칭만 명시 유지) — "포맷 추가는 한 곳" 약속 복원 |
-| 미세 효율 | `ImageExtractionService.croppedOrOriginal` 의 `bytes()` 이중 방어 복사 제거, `HttpHeadlessRenderer.maskUrls` 의 정규식 사전 컴파일(형제 클래스 관례 정합) |
-| 상수 외부화(포팅 규율 명시 대상) | `gemini.connect-timeout(5s)`·`read-timeout(30s)`·`max-llm-chars(200000)` 를 `GeminiProperties` 로 — 기본값은 원본과 동일, 기존 3-인자 편의 생성자를 유지해 호출부 호환. `sanitize` 는 순수성 유지를 위해 상한을 파라미터로 받는다 |
-
-### 백로그 (기록만 — 별도 작업으로)
-
-1. **sanitize 주석 제거의 DOM 전환**: 현재 regex(`<!--.*?-->`) 방식은 보존 대상 JSON-LD·data island **내부의** `<!-- -->` 리터럴까지 지워 JSON 을 오염시킬 수 있는 잠재 버그이며, 3MB 급 문자열을 이중 할당한다. jsoup Comment 노드 제거로 바꾸면 둘 다 해소되지만 의도적 동작 변화라 전용 테스트(보존 아일랜드 내 주석 리터럴)와 함께 간다. 이 repo 가 파싱 정본이 된 지금 파리티 규율이 막지 않는다.
-2. **zstd 해제 스트리밍 파싱**: `readNBytes` 전체 실체화(~2x 일시 할당) 대신 길이 제한 스트림 위 `readValue`. 단 상한 초과는 truncate 가 아니라 throw 여야 하고(실패 분류 보존), 관측 로그의 바이트 카운트·오류 귀속(해제 실패 vs 파싱 실패)이 load-bearing 이라 신중히.
-3. **ProductImage 바이트 소유권 재설계**: 요청당 원본 바이트가 4~5회 복사된다(방어 복사 설계의 대가). 소유권 이전 방식은 설계 변경이라 별도 논의.
-4. **S3Config apiCallTimeout(10s/5s) 외부화**: 포팅 규율의 명시 대상인지 애매 — 필요해지면 `S3Properties` 로.
-
-### 기각·불복원 판정
-
-- `GeminiPropertiesTest` 의 preview 모델 주석 삭제: **문제없음(REFUTED)** — 정본이 `GeminiProperties.DEFAULT_MODEL` Javadoc 에 살아 있어 삭제가 SSOT 규칙 준수다.
-- `GeminiHtmlExtractorTest` 단언별 꼬리 주석 4개: **복원 안 함** — @DisplayName 과 본문 왜-주석이 이미 커버하는 "무엇" 라벨로 판정.
-
-### 이번 리뷰에서 증류된 원칙 (재발 방지)
-
-- **SSOT 주석 정리는 반쪽 적용이 더 나쁘다** — 한 곳에서 수치를 지웠으면 같은 수치를 전수 grep 으로 마감한다(남은 쪽이 "정리된 척하는 낡은 주석"이 된다).
-- **왜-주석 삭제 전 정본 확인** — 같은 근거가 선언부 Javadoc 등 정본에 있으면 삭제(SSOT 준수), 없으면 보존("왜 주석은 자산").
-- **주석 일괄 전환 후엔 `./gradlew javadoc` 을 게이트로** — raw `<...>`·줄머리 `@애노테이션` 이 조용히 문서를 깨뜨린다.
-
-## 3. 주석 전환 (2026-07-23 적용 완료)
-
-전 소스 105개 파일(main 63 · test 42)의 주석을 CLAUDE.md "### 주석" 규칙으로 전환했다. 기준은 **"숙련 Java 독자가 이 주석 없이 놓칠 정보가 있는가"** 하나이고, 애매한 중간 지대는 지우는 쪽을 택했다.
-
-- **결과**: 라인주석 827 → 142 (-83%), Javadoc 블록 5 → 194, 97개 파일 변경. main 의 트레일링 주석 0건.
-- **남은 라인주석 142개**는 전부 메서드 본문의 "왜"다 — 실제 사이트 지식(유니클로 `| UNIQLO KR` 꼬리표와 `lastIndexOf` 인 이유, 29cm `contentUrl`, 카카오 charset 누락), Java 함정(`intValue` wrap vs `intValueExact`, `IllegalCharsetNameException` 계층, Jackson 3 `FAIL_ON_NULL_FOR_PRIMITIVES`), 계약·보안 근거(IP pin 은 같은 resolver 인스턴스로만 성립, 매 hop SSRF 재검증, 메트릭 집계 누락 방지를 위한 `Throwable` catch).
-- **javadoc 태스크를 고쳤다**: 전환 전 HEAD 는 `./gradlew javadoc` 이 error 1 로 **실패**하던 상태였다(`GeminiProperties` Retry Javadoc 본문 줄머리의 `@DefaultValue` → unknown block tag). 이제 error 0 으로 통과한다. raw `<script>`·`<사전ID>`·`<headless-private-ip>` 등은 전부 `{@code ...}` 로 감쌌다.
-
-### 코드 불변 게이트 (이 작업의 안전장치)
-
-첫 시도에서 주석 전환 중 `HttpHeadlessRenderer` 의 필드 선언 한 줄이 함께 삭제돼 빌드가 깨진 사고가 있었다. 그래서 이번엔 **주석을 제거한 소스를 전후 비교**하는 게이트를 걸었다(문자열·텍스트 블록을 존중해 주석만 제거 후 공백 정규화하여 토큰 비교). 전환 후 105개 파일 전부 "주석 외 코드 변경 없음" PASS, `./gradlew test`·`javadoc` 통과.
-
-**주석 일괄 전환 작업은 앞으로도 이 3중 게이트로 마감한다: ① 주석 제거 후 소스 동일성 ② test ③ javadoc error 0.**
-
-## 4. 주석 전환 중 발견한 코드 이상 (고치지 않음 — 별도 작업)
-
-주석을 쓰려면 코드를 정독해야 하므로 부수적으로 드러난 것들이다. 심각도 순.
-
-1. ~~**헤드리스 경로의 redirect SSRF 비대칭**~~ — **해소(#112)**. #20 의 `final_url` 사후 검증은 "외부 → 내부 → 외부" 체인을 못 잡아 지웠다. 이제 직접 가져오기는 매 홉 보내기 전에 IP 를 검사하고 그 IP 로만 연결한다. renderer 는 이름 풀이와 연결을 브라우저가 직접 해 보내기 전에 막지 못하므로, 응답마다 실제 연결 IP 를 검사해 내부면 결과를 버리고 `internal_address_hit` 로 알린다(TeamPiKi/renderer#69). 그 사이의 요청은 두 서버의 egress 방화벽(infra `blocks/egress_wall.sh`)이 막는다. 내부 주소 목록은 infra `contracts/internal-ranges.txt` 하나를 셋이 읽는다.
-2. ~~**`ProductImage.of(null, ...)` → 500**~~ — **해소(#20)**. — null 검사 전에 `bytes.length` 를 읽어 NPE 가 된다. 계약상 422(IMAGE_UNSUPPORTED)여야 할 입력이 일시 실패로 오분류된다.
-3. ~~**이미지 경로의 정규화 비대칭**~~ — **해소(#20)**. `GeminiImageResult` 가 `ProductSnapshot.fromExtracted` 를 우회해, LLM 이 준 음수 가격·blank name 이 link 경로와 달리 검증 없이 통과한다(주석으로만 경고돼 있었다).
-4. **`ProductImage.mimeTypeOfExtension` 하드코딩 switch** — `MIME_TO_EXTENSION` Javadoc 이 약속한 "포맷 추가는 한 곳"이 실제로는 깨져 있다(포맷 추가 시 두 곳 수정). 앞선 리뷰에서 파생 역맵으로 고쳤으나 그 워킹트리가 폐기돼 미반영.
-5. **`ImageCropper.crop` 의 첫 `catch (IOException)` 이 로그 없이 null 반환** — 디코딩 IO 실패가 관측되지 않는다(두 번째 catch 만 `log.warn`).
-6. **기본값 이중 정본** — `FetchProperties.defaults()`·`HeadlessExtractionProperties.of()` 가 `@DefaultValue` 수치를 코드로 다시 박는다. 한쪽만 바뀌면 바인딩 경로와 테스트 경로 기본값이 조용히 갈린다.
-7. 잔가지: `ProductImage.EXTENSIONS` 가 repo 전체에서 미사용(죽은 public 상수 가능성) · `GeminiApiException.clientError` 와 `parseError` 가 code·permanent·cause 모두 동일해 관측상 구분 불가 · ~~`ProductLink.HTTP_SCHEMES` 는 원소가 `https` 하나인데 이름이 복수형~~(#112 에서 입력·홉 scheme 집합으로 나뉘어 소멸) · `parsePrice` 가 가격 범위 표기("10,000-20,000")를 INVALID_VALUE 로 떨구는 것이 의도인지 미확인.
-8. 테스트 잔가지: `ProductLinkTest` 가 주석으로 주장했던 `safeLogString` 커버리지가 실제로는 없음(주석은 정정) · `ProductLinkExtractE2ETest` 가 preview 모델을 하드코딩해 "기본값은 GA 만" 정책과 충돌 · `HttpHeadlessRendererTest` 의 `assertEquals(null, ...)` → `assertNull` · `GeminiImageResultTest` 의 `@DisplayName` 이 없는 메서드명(`toProductSnapshot`)을 가리킴 · `ExtractionLinkIntegrationTest` 만 `Assertions` 대신 수동 `throw new AssertionError`.
+1. **LLM 입력의 HTML 주석 제거가 정규식이다** (`GeminiHtmlExtractor.COMMENT_PATTERN`). 보존 대상인 JSON-LD 안의 `<!-- -->` 글자까지 지워 JSON 을 깨뜨릴 수 있다. jsoup 의 Comment 노드 제거로 바꾸고 그 입력을 테스트로 둔다.
+2. **`ImageCropper.decode` 의 `IOException` 이 로그 없이 묻힌다.** 디코딩 실패를 관측할 수 없다.
+3. **`ProductImage.mimeTypeOfExtension` 이 별도 switch 다.** 지원 포맷을 늘릴 때 `MIME_TO_EXTENSION` 과 두 곳을 고쳐야 한다.
+4. **설정 기본값이 두 벌이다.** `FetchProperties.defaults()`·`HeadlessExtractionProperties.of()` 가 `@DefaultValue` 수치를 코드로 다시 적는다. 한쪽만 바뀌면 운영과 테스트의 기본값이 갈린다.
+5. **zstd 해제가 전체를 메모리에 올린다** (`HttpHeadlessRenderer`). 스트림으로 바꾸려면 상한 초과가 잘라내기가 아니라 예외여야 하고, 해제 실패와 파싱 실패의 구분이 유지돼야 한다.
+6. **이미지 바이트가 요청마다 여러 번 복사된다** (`ProductImage` 의 방어 복사). 소유권을 넘기는 설계 변경이라 따로 논의한다.
+7. **`GeminiApiException.clientError` 와 `parseError` 가 관측상 같다.** code·permanent 가 같아 둘을 가를 수 없다.

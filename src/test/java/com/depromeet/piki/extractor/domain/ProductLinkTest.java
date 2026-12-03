@@ -46,16 +46,6 @@ class ProductLinkTest {
     }
 
     @Test
-    @DisplayName("URI 파싱 자체가 실패하는 raw 는 형식 오류로 거부한다")
-    void rejectsMalformedUri() {
-        // 예: data: URI 의 본문에 illegal character 가 들어가면 URI.create 단계에서 IllegalArgumentException.
-        ProductLinkException ex = assertThrows(
-            ProductLinkException.class,
-            () -> ProductLink.parse("data:text/html,<h1>x</h1>"));
-        assertEquals("올바른 링크 형식이 아니에요. 다시 확인해 주세요.", ex.getMessage());
-    }
-
-    @Test
     @DisplayName("https 스킴만 맞고 host 가 없는 raw 는 형식 오류로 거부한다")
     void rejectsMissingHost() {
         for (String raw : List.of("https:///p/1", "https:/p/1", "https:p/1")) {

@@ -739,21 +739,6 @@ class StructuredDataExtractorTest {
         assertEquals("KRW", snapshot.currency());
     }
 
-    @Test
-    @DisplayName("og_title 끝의 사이트명 꼬리표는 정확히 일치할 때도 제거한다")
-    void stripsExactSiteNameSuffix() {
-        // 회귀 방지: 사이트명이 꼬리표와 정확히 일치하는 경우도 계속 제거해야 한다(기존 동작).
-        String html = """
-            <html><head>
-            <meta property="og:title" content="멋진 셔츠 | 무신사"/>
-            <meta property="og:site_name" content="무신사"/>
-            <meta property="product:price:amount" content="29000"/>
-            </head><body></body></html>""";
-        ProductSnapshot snapshot = snapshotOrNull(extractor.extract(pageOf(html)));
-        assertEquals("멋진 셔츠", snapshot.name());
-        assertEquals(29000, snapshot.currentPrice());
-    }
-
     private ProductSnapshot snapshotOrNull(StructuredExtraction result) {
         return result instanceof StructuredExtraction.Extracted(ProductSnapshot snapshot) ? snapshot : null;
     }

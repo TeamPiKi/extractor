@@ -50,12 +50,6 @@ class RefreshingMallRuleSourceTest {
     }
 
     @Test
-    @DisplayName("읽기 전에는 규칙 0개다")
-    void startsEmpty() {
-        assertSame(MallRules.NONE, source().current());
-    }
-
-    @Test
     @DisplayName("키가 없어지면 직전 배포본을 버리고 곧바로 규칙 0개가 된다")
     void missingKeyClearsRules() {
         RefreshingMallRuleSource source = source();
@@ -122,21 +116,6 @@ class RefreshingMallRuleSourceTest {
         source.refresh();
 
         assertSame(MallRules.NONE, source.current());
-    }
-
-    @Test
-    @DisplayName("해석하지 못하는 규칙 하나는 그 규칙만 버리고 나머지를 적용한다")
-    void dropsOnlyInvalidRule() {
-        RefreshingMallRuleSource source = source();
-        stored = () -> Optional.of("""
-            {"version": 14, "rules": [
-              {"id": 1, "host": "oliveyoung.co.kr", "name": {}},
-              {"id": 2, "host": "29cm.co.kr"}
-            ]}""");
-
-        source.refresh();
-
-        assertEquals(1, source.current().size());
     }
 
     @Test

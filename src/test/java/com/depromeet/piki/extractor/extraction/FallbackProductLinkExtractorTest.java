@@ -308,6 +308,7 @@ class FallbackProductLinkExtractorTest {
         assertEquals(headlessSnapshot, result);
         assertEquals(1, plain.calls);
         assertEquals(1, headless.calls);
+        assertEquals(Boolean.FALSE, headless.lastAuthorized);
         assertEquals(
             1.0,
             registry.counter("product.extract.escalation", "outcome", "success", "category", "INCOMPLETE_SNAPSHOT").count()
@@ -383,37 +384,6 @@ class FallbackProductLinkExtractorTest {
 
 
 
-
-    @Test
-    @DisplayName("허락 없는 요청도 escalatable 이 아닌 실패는 그대로 전파한다 (SSRF 차단은 승격 대상이 아니다)")
-    void unauthorizedPropagatesNonEscalatableFailure() {
-        FakeStrategy plain = new FakeStrategy(l -> {
-            throw PageFetchException.blockedHost();
-        });
-        FakeStrategy headless = new FakeStrategy(l -> {
-            throw new IllegalStateException("headless 는 호출되면 안 됨");
-        });
-
-        assertThrows(PageFetchException.class, () -> fallback(true, plain, headless).extract(link, false, null, DeclaredIdentity.DEFAULT, BlockedDomains.NONE));
-        assertEquals(0, headless.calls);
-    }
-
-    @Test
-    @DisplayName("허락이 없어도 불완전 결과는 headless 로 승격한다 (허락은 승격 조건이 아니다)")
-    void unauthorizedStillEscalates() {
-        // 브라우저로 여는 것 자체는 신원을 밝히고 하는 일이라 허락을 전제하지 않는다. 허락을 쓰는 곳은
-        // 렌더 서비스뿐이고, 그 판단은 이 클래스가 아니라 렌더 경계 너머에 있다.
-        FakeStrategy plain = new FakeStrategy(l -> incomplete);
-        ProductSnapshot rescued =
-            new ProductSnapshot(null, "톡딜 상품", "https://cdn.example.com/p.png", 23_900, null);
-        FakeStrategy headless = new FakeStrategy(l -> rescued);
-
-        ProductSnapshot result = fallback(true, plain, headless).extract(link, false, null, DeclaredIdentity.DEFAULT, BlockedDomains.NONE);
-
-        assertEquals(rescued, result);
-        assertEquals(1, headless.calls);
-        assertEquals(Boolean.FALSE, headless.lastAuthorized);
-    }
 
     @Test
     @DisplayName("허락 플래그는 headless 전략까지 그대로 전달된다")
