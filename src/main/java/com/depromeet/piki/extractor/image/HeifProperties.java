@@ -15,14 +15,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties("heif")
 public record HeifProperties(
-    @DefaultValue(DEFAULT_COMMAND) List<String> decoderCommand,
+    @DefaultValue({
+        "choom", "-n", "1000", "--",
+        "setpriv", "--reuid=nobody", "--regid=nogroup", "--clear-groups", "--no-new-privs",
+        "heif-dec"
+    }) List<String> decoderCommand,
     @DefaultValue("10s") Duration decodeTimeout
-) {
-
-    static final String DEFAULT_COMMAND =
-        "choom,-n,1000,--,setpriv,--reuid=nobody,--regid=nogroup,--clear-groups,--no-new-privs,heif-dec";
-
-    public static HeifProperties defaults() {
-        return new HeifProperties(List.of(DEFAULT_COMMAND.split(",")), Duration.ofSeconds(10));
-    }
-}
+) {}

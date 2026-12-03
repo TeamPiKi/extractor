@@ -10,10 +10,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-import javax.imageio.ImageIO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -25,6 +23,9 @@ import org.springframework.stereotype.Component;
  * 디코더가 깨진 입력에서 죽으면 서비스가 함께 죽는다. 프로세스면 그 실패가 한 요청의 크롭 생략으로 끝난다.
  *
  * <p>명령이 없는 환경(로컬·CI)에서는 빈 값을 돌려 호출자가 원본을 그대로 쓰게 한다.
+ *
+ * <p>동시 실행은 호출자({@link ImageCropper})가 한 번에 하나로 막는다. 변환 프로세스의 메모리(10MP 사진에 실측 132MB)가
+ * 컨테이너 한도 안에서 JVM 과 겹친다.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -34,12 +35,6 @@ public class HeifDecoder {
     private static final int FTYP_OFFSET = 4;
     private static final byte[] FTYP = "ftyp".getBytes(StandardCharsets.US_ASCII);
     private static final int ERROR_LOG_CHARS = 300;
-
-    /**
-     * 한 번에 하나만 변환한다. 변환 프로세스의 메모리(10MP 사진에 실측 132MB)가 컨테이너 한도 안에서 JVM 과 겹쳐,
-     * 사진 여러 장이 동시에 오면 장수만큼 곱해진다.
-     */
-    private final Semaphore oneAtATime = new Semaphore(1);
 
     private final HeifProperties properties;
 
@@ -61,13 +56,7 @@ public class HeifDecoder {
             return Optional.empty();
         }
         Path workDir = null;
-        boolean acquired = false;
         try {
-            acquired = oneAtATime.tryAcquire(properties.decodeTimeout().toMillis(), TimeUnit.MILLISECONDS);
-            if (!acquired) {
-                log.warn("HEIF 변환 차례를 제한 시간 안에 얻지 못했다");
-                return Optional.empty();
-            }
             workDir = Files.createTempDirectory("heif-");
             // 변환 프로세스가 권한 없는 사용자로 돌아 누구나 쓸 수 있어야 한다. 생성 때 주면 umask 에 깎여 만든 뒤에 연다
             Files.setPosixFilePermissions(workDir, PosixFilePermissions.fromString("rwxrwxrwx"));
@@ -77,7 +66,7 @@ public class HeifDecoder {
             if (!convert(input, output, workDir.resolve("err.txt"))) {
                 return Optional.empty();
             }
-            return Optional.ofNullable(ImageIO.read(output.toFile()));
+            return BoundedImageReader.read(output.toFile());
         } catch (IOException e) {
             log.warn("HEIF 변환 실패: {}", e.getMessage());
             return Optional.empty();
@@ -86,9 +75,6 @@ public class HeifDecoder {
             return Optional.empty();
         } finally {
             deleteQuietly(workDir);
-            if (acquired) {
-                oneAtATime.release();
-            }
         }
     }
 
