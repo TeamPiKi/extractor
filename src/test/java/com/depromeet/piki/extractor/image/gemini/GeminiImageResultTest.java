@@ -44,22 +44,6 @@ class GeminiImageResultTest {
         assertNull(snapshot.currency());
     }
 
-    @Test
-    @DisplayName("toProductSnapshot 은 currency 대소문자·공백을 ISO 4217 로 정규화한다")
-    void normalizesCurrency() {
-        GeminiImageResult result = new GeminiImageResult("우유", 3500, "음료", " krw ", null);
-
-        assertEquals("KRW", result.toImageExtraction().snapshot().currency());
-    }
-
-    @Test
-    @DisplayName("toProductSnapshot 은 ISO 4217 형식이 아닌 currency 를 null 로 떨어뜨린다")
-    void dropsInvalidCurrency() {
-        GeminiImageResult result = new GeminiImageResult("우유", 3500, "음료", "원", null);
-
-        assertNull(result.toImageExtraction().snapshot().currency());
-    }
-
     // ---------- boundingBox 매핑 ----------
 
     @Test

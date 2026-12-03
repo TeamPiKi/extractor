@@ -184,30 +184,14 @@ class ExtractionLinkIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("headlessFirst 힌트는 headless 스위치가 꺼진 기본 구성에서 무시되고 plain 경로로 정상 추출한다")
-    void headlessFirstHintIgnoredWhenHeadlessDisabled() throws Exception {
-        // 힌트를 안 보내는 구버전 호출자의 하위호환은 이 클래스의 나머지 케이스 전부가 url 만 보내며 상시 검증한다.
+    @DisplayName("계약에 없는 필드가 실려 와도 무시하고 추출한다")
+    void unknownFieldIsIgnored() throws Exception {
         stubGeminiClient.reset();
         stubPageFetcher.build = link -> PageContent.of(link, STRUCTURED_HTML);
 
         mockMvc().perform(post("/internal/extractions/link")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"url\": \"https://shop.example.com/p/9\", \"headlessFirst\": true}"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.name").value("직접파싱 상품"));
-    }
-
-    @Test
-    @DisplayName("headlessAllowed 를 실어 보내도 요청이 깨지지 않고 plain 경로로 정상 추출한다")
-    void headlessAllowedFieldIsAcceptedOnTheWire() throws Exception {
-        // 이 필드는 primitive 로 받으면 안 보낸 요청이 400 으로 깨지는 함정이 있어(headlessFirst 와 같은 이유)
-        // wire 수용 자체가 계약이다. 필드를 안 보내는 구버전 호출자 쪽은 이 클래스의 나머지 케이스가 상시 검증한다.
-        stubGeminiClient.reset();
-        stubPageFetcher.build = link -> PageContent.of(link, STRUCTURED_HTML);
-
-        mockMvc().perform(post("/internal/extractions/link")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"url\": \"https://shop.example.com/p/11\", \"headlessAllowed\": true}"))
+                .content("{\"url\": \"https://shop.example.com/p/9\", \"futureField\": true}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.name").value("직접파싱 상품"));
     }

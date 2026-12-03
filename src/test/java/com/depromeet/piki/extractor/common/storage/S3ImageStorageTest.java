@@ -3,6 +3,7 @@ package com.depromeet.piki.extractor.common.storage;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.depromeet.piki.extractor.common.exception.ExtractionErrorCode;
@@ -91,6 +92,7 @@ class S3ImageStorageTest {
 
         assertFalse(e.permanent());
         assertEquals(ExtractionErrorCode.STORAGE_ERROR, e.code());
+        assertInstanceOf(SdkClientException.class, e.getCause());
     }
 
     @Test
@@ -103,6 +105,7 @@ class S3ImageStorageTest {
 
         assertFalse(e.permanent());
         assertEquals(ExtractionErrorCode.STORAGE_ERROR, e.code());
+        assertInstanceOf(SdkClientException.class, e.getCause());
     }
 
     private static final class InMemoryS3Client implements S3Client {

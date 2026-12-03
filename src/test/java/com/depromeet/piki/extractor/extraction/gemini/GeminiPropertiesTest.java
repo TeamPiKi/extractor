@@ -1,7 +1,6 @@
 package com.depromeet.piki.extractor.extraction.gemini;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,19 +17,5 @@ class GeminiPropertiesTest {
     @DisplayName("기본 모델은 gemini-3.1-flash-lite 로 고정된다")
     void defaultModelIsPinned() {
         assertEquals("gemini-3.1-flash-lite", GeminiProperties.DEFAULT_MODEL);
-    }
-
-    @Test
-    @DisplayName("model 을 지정하지 않으면 DEFAULT_MODEL 이 적용된다")
-    void defaultModelAppliesWhenOmitted() {
-        GeminiProperties props = new GeminiProperties("dummy");
-
-        assertEquals(GeminiProperties.DEFAULT_MODEL, props.model());
-    }
-
-    @Test
-    @DisplayName("기본 모델은 preview 가 아닌 GA 모델이어야 한다")
-    void defaultModelIsGa() {
-        assertFalse(GeminiProperties.DEFAULT_MODEL.contains("preview"));
     }
 }

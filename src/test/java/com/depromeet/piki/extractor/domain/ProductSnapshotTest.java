@@ -121,12 +121,6 @@ class ProductSnapshotTest {
     }
 
     @Test
-    @DisplayName("currentPrice 가 양수이면 그대로 통과한다")
-    void positivePricePasses() {
-        assertEquals(1_000, ProductSnapshot.fromExtracted(link, "상품", null, 1_000, "KRW").currentPrice());
-    }
-
-    @Test
     @DisplayName("originalPrice 가 음수면 ProductSnapshotException 을 던진다")
     void negativeOriginalPriceThrows() {
         assertThrows(

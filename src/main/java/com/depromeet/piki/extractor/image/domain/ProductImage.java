@@ -16,16 +16,13 @@ public final class ProductImage {
 
     /**
      * 이미지 추출이 받아들이는 형식 ↔ 스토리지 key 확장자 단일 매핑. Gemini Vision 지원 목록 기준이며,
-     * {@code SUPPORTED_MIME_TYPES}(keys)·{@code EXTENSIONS}(values)·{@code extensionOf} 가 모두 이 map 을
-     * 파생해 지원 포맷 추가가 한 곳으로 끝난다.
+     * {@code SUPPORTED_MIME_TYPES}(keys)·{@code extensionOf} 가 이 map 을 파생한다.
      *
      * @see <a href="https://ai.google.dev/gemini-api/docs/vision">Gemini API image understanding</a>
      */
     private static final Map<String, String> MIME_TO_EXTENSION = mimeToExtension();
 
     public static final Set<String> SUPPORTED_MIME_TYPES = Set.copyOf(MIME_TO_EXTENSION.keySet());
-
-    public static final Set<String> EXTENSIONS = Set.copyOf(MIME_TO_EXTENSION.values());
 
     private final byte[] rawBytes;
     private final String mimeType;
@@ -54,14 +51,6 @@ public final class ProductImage {
             throw ProductImageException.emptyImage();
         }
         return new ProductImage(bytes.clone(), normalizeMimeType(mimeType));
-    }
-
-    /**
-     * 바이트가 아직 없는 이미지 등록 발급 단계에서, 클라가 올릴 content-type 만으로
-     * raw key({@code items/raw/{UUID}.{ext}})를 만드는 데 쓴다 — {@code of()} 와 같은 정규화·검증을 공유한다.
-     */
-    public static String extensionForMimeType(String mimeType) {
-        return extensionOf(normalizeMimeType(mimeType));
     }
 
     /** {@code extension()} 의 역 — 알 수 없는 확장자면 null 이고, 호출자가 이 fallback 실패를 처리한다. */
@@ -94,8 +83,8 @@ public final class ProductImage {
     }
 
     /**
-     * mimeType 은 {@code of()}·{@code extensionForMimeType} 가 {@code SUPPORTED_MIME_TYPES}
-     * (={@code MIME_TO_EXTENSION} 의 keys)로 보장하므로, null 은 도달 불가한 코드 버그다.
+     * mimeType 은 {@code of()} 가 {@code SUPPORTED_MIME_TYPES}(={@code MIME_TO_EXTENSION} 의 keys)로
+     * 보장하므로, null 은 도달 불가한 코드 버그다.
      */
     private static String extensionOf(String mimeType) {
         String extension = MIME_TO_EXTENSION.get(mimeType);
