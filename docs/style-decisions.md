@@ -28,10 +28,10 @@
 
 ## 3. 남은 할 일
 
-2026-12-04 에 코드와 대조했다. 끝난 항목은 지웠고 이력은 git 에 있다.
+2026-12-04 에 코드와 대조했다. 끝났거나 더 할 이유가 없는 항목은 지웠고 이력은 git 에 있다.
 
 1. **LLM 입력의 HTML 주석 제거가 정규식이다** (`GeminiHtmlExtractor.COMMENT_PATTERN`). 보존 대상인 JSON-LD 안의 `<!-- -->` 글자까지 지워 JSON 을 깨뜨릴 수 있다. jsoup 의 Comment 노드 제거로 바꾸고 그 입력을 테스트로 둔다.
-2. **`ImageCropper.decode` 의 `IOException` 이 로그 없이 묻힌다.** 디코딩 실패를 관측할 수 없다.
+2. **풀 수 없는 포맷이면 로그 없이 크롭을 건너뛴다** (`BoundedImageReader`·`HeifDecoder` 의 빈 반환). 크롭하지 않은 사유를 로그로 가를 수 없다.
 3. **`ProductImage.mimeTypeOfExtension` 이 별도 switch 다.** 지원 포맷을 늘릴 때 `MIME_TO_EXTENSION` 과 두 곳을 고쳐야 한다.
 4. **설정 기본값이 두 벌이다.** `FetchProperties.defaults()`·`HeadlessExtractionProperties.of()` 가 `@DefaultValue` 수치를 코드로 다시 적는다. 한쪽만 바뀌면 운영과 테스트의 기본값이 갈린다.
 5. **zstd 해제가 전체를 메모리에 올린다** (`HttpHeadlessRenderer`). 스트림으로 바꾸려면 상한 초과가 잘라내기가 아니라 예외여야 하고, 해제 실패와 파싱 실패의 구분이 유지돼야 한다.

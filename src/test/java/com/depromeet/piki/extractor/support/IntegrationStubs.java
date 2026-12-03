@@ -12,8 +12,7 @@ import org.springframework.context.annotation.Primary;
  * <p>각 stub 은 운영 {@code @Component} 빈과 타입이 같아 주입 후보가 2개가 된다. {@code @Primary} 로 stub
  * 우선을 명시한다 — 빈 이름·파라미터명 우연 일치에 기대지 않는다.
  *
- * <p>격리 대상은 이 서비스의 외부 경계 넷뿐이다: 대상 몰 HTTP(PageFetcher), LLM(GeminiClient),
- * S3(ImageStorage), 헤드리스 렌더(HeadlessRenderer). 오케스트레이션은 실제 빈으로 탄다.
+ * <p>격리 대상은 이 서비스의 외부 경계뿐이다. 오케스트레이션은 실제 빈으로 탄다.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class IntegrationStubs {

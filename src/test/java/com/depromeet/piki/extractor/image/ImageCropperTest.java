@@ -57,11 +57,13 @@ class ImageCropperTest {
     }
 
     @Test
-    @DisplayName("원본 경계를 넘는 끝 좌표는 클램핑되어 크롭에 성공한다")
-    void clampsOutOfBoundsEndCoordinates() throws IOException {
-        byte[] bytes = pngBytes(1000, 1000);
-        byte[] cropped = cropper.crop(bytes, new BoundingBox(900, 900, 1000, 1000));
+    @DisplayName("작은 사진에서 폭이 0 으로 접히는 bbox 는 1px 로 자른다")
+    void keepsAtLeastOnePixel() throws IOException {
+        byte[] cropped = cropper.crop(pngBytes(10, 10), new BoundingBox(999, 999, 1000, 1000));
 
         assertNotNull(cropped);
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(cropped));
+        assertEquals(1, image.getWidth());
+        assertEquals(1, image.getHeight());
     }
 }
