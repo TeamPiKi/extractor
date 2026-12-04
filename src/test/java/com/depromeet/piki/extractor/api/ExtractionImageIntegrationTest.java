@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.depromeet.piki.extractor.common.storage.ImageStorageException;
 import com.depromeet.piki.extractor.common.storage.StoredImage;
+import com.depromeet.piki.extractor.image.gemini.GeminiImageRequest;
 import com.depromeet.piki.extractor.image.gemini.GeminiImageResult;
 import com.depromeet.piki.extractor.support.IntegrationTestSupport;
 import com.depromeet.piki.extractor.support.StubGeminiClient;
@@ -17,9 +18,13 @@ import com.depromeet.piki.extractor.support.StubImageStorage;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -28,7 +33,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 /**
  * {@code POST /internal/extractions/image} 의 HTTP 계약(infra extraction-api.md §2)을 실제 파이프라인
- * (download→OCR→crop→upload)으로 검증한다. 외부 경계인 S3({@code ImageStorage})·GeminiClient 만 stub 이다.
+ * (download→normalize→OCR→crop→upload)으로 검증한다. 외부 경계인 S3({@code ImageStorage})·GeminiClient 만 stub 이다.
  */
 class ExtractionImageIntegrationTest extends IntegrationTestSupport {
 
@@ -91,6 +96,7 @@ class ExtractionImageIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @EnabledIf("com.depromeet.piki.extractor.support.VipsInstalled#orRunningInCi")
     @DisplayName("bbox 가 있으면 크롭된 이미지가 업로드된다 - 크롭 결과가 업로드 배선으로 실제 이어지는지 검증")
     void boundingBoxCropIsWiredToUpload() throws Exception {
         // ImageCropper 는 실제 빈으로 태운다 — crop 계산이 아니라 "크롭 결과가 원본 대신 업로드된다"는
@@ -116,17 +122,42 @@ class ExtractionImageIntegrationTest extends IntegrationTestSupport {
         BufferedImage uploaded = ImageIO.read(new ByteArrayInputStream(stubImageStorage.lastUploadedBytes));
         assertEquals(320, uploaded.getWidth());
         assertEquals(320, uploaded.getHeight());
-        // 크롭이 실제로 일어났을 때만 PNG 다 — 아래 HEIC 케이스와 짝을 이루는 대조군.
-        assertEquals("image/png", stubImageStorage.lastUploadedContentType);
-        assertTrue(stubImageStorage.lastUploadedKey.endsWith(".png"));
+        // 풀 수 있는 사진의 결과는 항상 JPEG 다 — 아래 HEIC 케이스와 짝을 이루는 대조군.
+        assertEquals("image/jpeg", stubImageStorage.lastUploadedContentType);
+        assertTrue(stubImageStorage.lastUploadedKey.endsWith(".jpg"));
     }
 
     @Test
-    @DisplayName("크롭할 수 없는 포맷은 원본 확장자·content-type 으로 올린다 - png 로 위장하지 않는다")
+    @EnabledIf("com.depromeet.piki.extractor.support.VipsInstalled#orRunningInCi")
+    @DisplayName("상품 위치를 못 찾으면 원본이 아니라 변환한 사진을 올리고, Gemini 도 같은 사진을 본다")
+    void extractsAndUploadsTheSameNormalizedImage() throws Exception {
+        stubGeminiClient.reset();
+        stubImageStorage.lastUploadedBytes = null;
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(300, 200, BufferedImage.TYPE_INT_ARGB), "png", png);
+        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(png.toByteArray(), "image/png");
+        AtomicReference<GeminiImageRequest.InlineData> seenByGemini = new AtomicReference<>();
+        stubGeminiClient.build = request -> {
+            List<GeminiImageRequest.Part> parts = ((GeminiImageRequest) request).contents().getFirst().parts();
+            seenByGemini.set(((GeminiImageRequest.Part.Image) parts.getLast()).inlineData());
+            return new GeminiImageResult("위치 없는 상품", 45000, null, "KRW", null);
+        };
+
+        mockMvc().perform(post("/internal/extractions/image")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body("items/raw/no-box.png")))
+            .andExpect(status().isOk());
+
+        assertEquals("image/jpeg", stubImageStorage.lastUploadedContentType);
+        assertEquals("image/jpeg", seenByGemini.get().mimeType());
+        assertArrayEquals(stubImageStorage.lastUploadedBytes, Base64.getDecoder().decode(seenByGemini.get().data()));
+    }
+
+    @Test
+    @DisplayName("풀 수 없는 사진은 원본 확장자·content-type 으로 올린다 - 다른 형식으로 위장하지 않는다")
     void uploadsOriginalFormatWhenCropIsImpossible() throws Exception {
-        // 풀 수 없는 바이트는 크롭이 건너뛰어진다(의도된 fallback). 그때 원본 바이트를 .png ·
-        // image/png 로 올리면 브라우저가 렌더링하지 못하는 파일이 저장된다 — prod 에서 실제로 그랬다(#35).
-        // webp 와, 변환에 실패한 heic·heif 가 이 경로를 탄다.
+        // 변환에 실패하면 크롭을 건너뛴다(의도된 fallback). 그때 원본 바이트를 다른 형식으로 위장해 올리면
+        // 브라우저가 렌더링하지 못하는 파일이 저장된다 — prod 에서 실제로 그랬다(#35).
         stubGeminiClient.reset();
         stubImageStorage.lastUploadedKey = null;
         stubImageStorage.lastUploadedContentType = null;

@@ -7,6 +7,7 @@ import com.depromeet.piki.contracts.extraction.v1.ExtractionProto;
 import com.depromeet.piki.contracts.render.v1.RenderProto;
 import com.depromeet.piki.extractor.extraction.HeadlessExtractionProperties;
 import com.depromeet.piki.extractor.extraction.gemini.GeminiHttpClient;
+import com.depromeet.piki.extractor.image.VipsProperties;
 import com.depromeet.piki.extractor.support.IntegrationTestSupport;
 import com.google.protobuf.Descriptors.ServiceDescriptor;
 import java.time.Duration;
@@ -36,6 +37,9 @@ class ExtractionContractIntegrationTest extends IntegrationTestSupport {
     @Autowired
     private HeadlessExtractionProperties headlessProperties;
 
+    @Autowired
+    private VipsProperties vipsProperties;
+
     @Test
     @DisplayName("POST /internal 매핑 집합은 계약의 rpc 경로 집합과 정확히 일치한다")
     void internalMappingsMatchContract() {
@@ -63,6 +67,18 @@ class ExtractionContractIntegrationTest extends IntegrationTestSupport {
         Duration budget = headlessProperties.connectTimeout()
             .plus(headlessProperties.readTimeout())
             .plusMillis(GeminiHttpClient.READ_TIMEOUT_MS);
+
+        assertTrue(
+            budget.compareTo(callerReadTimeout) < 0,
+            "내부 예산 " + budget + " 이 호출자 read 타임아웃 " + callerReadTimeout + " 이상이다");
+    }
+
+    @Test
+    @DisplayName("이미지 추출의 변환과 LLM 호출 예산 합계는 계약의 호출자 read 타임아웃보다 작다")
+    void imageBudgetFitsCallerTimeout() {
+        Duration callerReadTimeout = Duration.ofSeconds(
+            SERVICE.getOptions().getExtension(ExtractionProto.callerReadTimeoutSeconds));
+        Duration budget = vipsProperties.budget().plusMillis(GeminiHttpClient.READ_TIMEOUT_MS);
 
         assertTrue(
             budget.compareTo(callerReadTimeout) < 0,

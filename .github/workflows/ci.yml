@@ -43,6 +43,12 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
+      # 없으면 사진 변환 테스트가 실패한다(건너뛰지 않는다). 운영 이미지보다 낮은 버전이라 두 버전에 다 있는 옵션만 쓴다.
+      - name: Install libvips
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvips-tools libheif-plugin-libde265
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
