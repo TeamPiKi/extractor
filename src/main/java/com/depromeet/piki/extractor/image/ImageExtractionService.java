@@ -5,6 +5,7 @@ import com.depromeet.piki.extractor.common.storage.StoredImage;
 import com.depromeet.piki.extractor.domain.ExtractionMethod;
 import com.depromeet.piki.extractor.domain.ProductSnapshot;
 import com.depromeet.piki.extractor.image.domain.ProductImage;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * 이미지 추출 오케스트레이터. 상태 전이(markReady·raw 회수)는 호출자(core) 소관이고,
- * 이 서비스는 download→extract→crop→upload 만 책임진다.
+ * 이 서비스는 download→normalize→extract→crop→upload 만 책임진다.
  *
  * <p>bucket 을 요청이 주므로 환경별 버킷을 모두 다룬다.
  */
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
 public class ImageExtractionService {
 
     private final ProductImageExtractor productImageExtractor;
+    private final ImageNormalizer imageNormalizer;
     private final ImageCropper imageCropper;
     private final ImageStorage imageStorage;
 
@@ -31,19 +33,20 @@ public class ImageExtractionService {
         // download 가 S3 content-type 메타를 못 주면(메타 유실 등) 등록 때 key 에 박은 확장자로 mimeType 을 복원한다 —
         // 멀쩡한 raw 가 메타 결함만으로 비복구 실패하는 것을 막는다(key 확장자가 우리가 박은 신뢰값, content-type 은 fallback).
         String mimeType = mimeTypeFromKeyOrStored(key, stored);
-        ProductImage image = ProductImage.of(stored.bytes(), mimeType);
+        ProductImage original = ProductImage.of(stored.bytes(), mimeType);
+        Optional<ProductImage> normalized = imageNormalizer.normalize(original);
 
-        ImageExtraction extraction = productImageExtractor.extract(image, model);
+        ImageExtraction extraction = productImageExtractor.extract(normalized.orElse(original), model);
 
-        // 크롭이 불가능해도 원본을 올린다 — 호출자의 READY 불변식이 imageUrl 을 요구한다.
-        UploadTarget target = croppedOrOriginal(image, extraction);
-        String objectKey = "items/" + UUID.randomUUID() + "." + target.extension();
-        String imageUrl = imageStorage.upload(bucket, target.bytes(), objectKey, target.mimeType());
-        // cropped 를 함께 남긴다 — croppedUrl 이라는 이름과 달리 크롭을 건너뛴 경우가 섞여 있어, 이 값 없이는
-        // "원본이 그대로 올라간 비율"을 사후에 알 수 없다.
+        Optional<ProductImage> cropped = normalized.flatMap(image -> crop(image, extraction));
+        // 크롭이 불가능해도 올린다 — 호출자의 READY 불변식이 imageUrl 을 요구한다.
+        ProductImage result = cropped.or(() -> normalized).orElse(original);
+        String objectKey = "items/" + UUID.randomUUID() + "." + result.extension();
+        String imageUrl = imageStorage.upload(bucket, result.bytes(), objectKey, result.mimeType());
+        // croppedUrl 이라는 이름과 달리 크롭하지 않은 사진(cropped=false)과 원본(normalized=false)이 섞여 있어 함께 남긴다
         log.info(
-            "image extract bucket={} key={} croppedUrl={} cropped={}",
-            bucket, key, imageUrl, target.cropped());
+            "image extract bucket={} key={} croppedUrl={} cropped={} normalized={}",
+            bucket, key, imageUrl, cropped.isPresent(), normalized.isPresent());
 
         // 이미지 경로는 원본 URL 이 없어 finalUrl 도 없고, 추출이 Gemini 라 method 는 항상 LLM 이다.
         ProductSnapshot s = extraction.snapshot();
@@ -57,28 +60,8 @@ public class ImageExtractionService {
         return fromKey != null ? fromKey : stored.contentType();
     }
 
-    /**
-     * 업로드할 결과물. 크롭이 실제로 일어났으면 PNG 인코딩 결과이고, 풀 수 없는 이미지(WebP, 변환에 실패한
-     * HEIC·HEIF)면 원본 바이트 그대로다.
-     *
-     * <p>확장자·content-type 을 결과물과 함께 나르는 이유: 예전에는 둘 다 png 로 하드코딩돼 있어, 크롭을 건너뛴
-     * HEIC 바이트가 {@code .png} · {@code image/png} 로 위장돼 저장됐다. 브라우저 대부분이 그 파일을 렌더링하지
-     * 못한다(#35).
-     */
-    private record UploadTarget(byte[] bytes, String extension, String mimeType, boolean cropped) {}
-
-    private UploadTarget croppedOrOriginal(ProductImage image, ImageExtraction extraction) {
-        if (extraction.boundingBox() == null) {
-            return original(image);
-        }
-        byte[] cropped = imageCropper.crop(image.bytes(), extraction.boundingBox());
-        if (cropped == null) {
-            return original(image);
-        }
-        return new UploadTarget(cropped, "png", "image/png", true);
-    }
-
-    private UploadTarget original(ProductImage image) {
-        return new UploadTarget(image.bytes(), image.extension(), image.mimeType(), false);
+    private Optional<ProductImage> crop(ProductImage normalized, ImageExtraction extraction) {
+        return Optional.ofNullable(extraction.boundingBox())
+            .flatMap(boundingBox -> imageCropper.crop(normalized, boundingBox));
     }
 }

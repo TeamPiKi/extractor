@@ -126,14 +126,16 @@ jobs:
           IMAGE_SHA: ${{ steps.ecr_login.outputs.registry }}/piki-extractor:${{ steps.built.outputs.sha }}
         run: |
           docker build -t "$IMAGE_LATEST" -t "$IMAGE_SHA" .
-          # HEIC 변환 명령은 이 이미지에만 있고 CI 테스트는 그 경로를 건너뛴다. 기반 이미지가 바뀌어 명령이나
-          # 디코더 플러그인이 빠지면 조용히 원본 저장으로 돌아가므로, 올리기 전에 실제로 한 장을 풀어 본다.
-          # 명령은 HeifProperties 의 기본값과 같아야 한다.
-          docker run --rm --entrypoint choom \
-            -v "$PWD/src/test/resources:/samples:ro" \
-            "$IMAGE_SHA" -n 1000 -- \
-            setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
-            heif-dec /samples/image-sample-887x404.heic /tmp/out.png
+          # 격리 명령과 이 이미지의 디코더 구성은 CI 테스트가 덮지 못한다. 빠지면 조용히 원본 저장으로 돌아가므로
+          # 올리기 전에 실제로 한 장씩 바꿔 본다. 명령은 VipsProperties·ImageNormalizer 와 같아야 한다.
+          for sample in image-sample-887x404.heic image-sample-887x404.webp; do
+            docker run --rm --entrypoint choom \
+              -v "$PWD/src/test/resources:/samples:ro" \
+              "$IMAGE_SHA" -n 1000 -- \
+              setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
+              vipsthumbnail "/samples/$sample" --size "800x800>" --export-profile srgb \
+              -o "/tmp/out.jpg[Q=92,keep=none,background=255]"
+          done
           docker push "$IMAGE_LATEST"
           docker push "$IMAGE_SHA"
 
@@ -258,7 +260,7 @@ jobs:
             trap 'rm -f "$ENV_FILE"' EXIT
             # 아래 튜닝·관측 값을 파일 끝에 덧붙이므로 같은 이름의 SSM 키는 예약으로 막는다.
             if ! PARAM_COUNT="$(printf '%s' "$PARAMS_JSON" | bash /tmp/piki-blocks/ssm_env.sh --out "$ENV_FILE" \
-              --reserve JAVA_TOOL_OPTIONS --reserve TRACING_OTLP_ENABLED --reserve OTLP_ENDPOINT \
+              --reserve JAVA_TOOL_OPTIONS --reserve MALLOC_ARENA_MAX --reserve TRACING_OTLP_ENABLED --reserve OTLP_ENDPOINT \
               --reserve LOGGING_STRUCTURED_FORMAT_CONSOLE --reserve PRODUCT_EXTRACT_HEADLESS_BASE_URL \
               --reserve PRODUCT_EXTRACT_RULES_REDIS_ADDRESS \
               --reserve PRODUCT_EXTRACT_STREAM_SOURCES_0_NAME --reserve PRODUCT_EXTRACT_STREAM_SOURCES_0_REDIS_ADDRESS \
@@ -268,7 +270,10 @@ jobs:
             fi
             # 튜닝값(비시크릿)은 여기 고정 - 시크릿이 아니라 SSM 에 두지 않는다.
             # 640m 는 서버급 판정(1792MB) 미만이라 GC 를 비우면 Serial 이 골라진다. 힙 상한과 힙 밖 몫(약 140m)이 한도 안에 들어가야 한다(#166).
-            echo "JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError" >> "$ENV_FILE"
+            # 사진 변환 프로세스(24MP HEIC 에 약 220MB)가 같은 한도 안에서 돈다. 다 쓴 힙을 돌려주고 glibc 의 스레드별 메모리 풀을
+            # 묶지 않으면 JVM 이 한도까지 커져 변환이 실패하거나 컨테이너가 죽는다(로컬 실측 631MB 에서 350MB 로).
+            echo "JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError -XX:G1PeriodicGCInterval=30000 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30" >> "$ENV_FILE"
+            echo "MALLOC_ARENA_MAX=2" >> "$ENV_FILE"
             # 관측 배선(비시크릿): 트레이스는 박스 로컬 Alloy(4318, 아래 --add-host 의 host-gateway 경유)로
             # push 하고, 로그는 공통 Loki 파이프라인이 전제하는 ECS JSON 으로 낸다. 아래 --label piki.* 와
             # 함께 관측 계약(TeamPiKi/infra contracts/observability.md)을 이룬다.
