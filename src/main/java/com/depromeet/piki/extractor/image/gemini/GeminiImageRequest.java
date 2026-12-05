@@ -23,7 +23,9 @@ public record GeminiImageRequest(
     public record GenerationConfig(
         String responseMimeType,
         Schema responseSchema,
-        ThinkingConfig thinkingConfig
+        ThinkingConfig thinkingConfig,
+        Integer temperature,
+        Integer maxOutputTokens
     ) {}
 
     public record ThinkingConfig(
@@ -83,6 +85,12 @@ public record GeminiImageRequest(
      */
     private static final String MINIMAL_THINKING = "minimal";
 
+    /** 기본값(무작위 선택)이면 가격 자리에 0 을 끝없이 이어 써 read-timeout 까지 응답이 오지 않는 일이 잦다. */
+    private static final int DETERMINISTIC_TEMPERATURE = 0;
+
+    /** 그래도 폭주하면 타임아웃보다 먼저 끊고 과금을 막는 안전장치. 정상 응답은 이 값의 10분의 1 안팎이다. */
+    private static final int MAX_OUTPUT_TOKENS = 1024;
+
     private static final String SYSTEM_PROMPT = """
             You are a product information extractor. The user captured a product page to identify the product they are interested in.
 
@@ -125,7 +133,9 @@ public record GeminiImageRequest(
             new GenerationConfig(
                 "application/json",
                 PRODUCT_SCHEMA,
-                new ThinkingConfig(MINIMAL_THINKING)),
+                new ThinkingConfig(MINIMAL_THINKING),
+                DETERMINISTIC_TEMPERATURE,
+                MAX_OUTPUT_TOKENS),
             List.of(
                 new Content(
                     List.of(

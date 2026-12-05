@@ -23,6 +23,15 @@ class GeminiImageRequestTest {
     }
 
     @Test
+    @DisplayName("forImageAnalysis 요청은 temperature 0 과 출력 토큰 상한을 명시한다")
+    void outputIsDeterministicAndBounded() {
+        String json = objectMapper.writeValueAsString(GeminiImageRequest.forImageAnalysis("AAAA", "image/png"));
+
+        assertTrue(json.contains("\"temperature\":0,"), "temperature 0 이 직렬화되지 않았다: " + json);
+        assertTrue(json.contains("\"maxOutputTokens\":1024"), "출력 토큰 상한이 직렬화되지 않았다: " + json);
+    }
+
+    @Test
     @DisplayName("요청에 null 값 필드는 직렬화되지 않는다")
     void nullFieldsAreNotSerialized() {
         // Gemini JSON Schema 파서는 STRING 타입에 붙은 "items":null 같은 잉여 null 을 스키마 위반으로 취급한다.
