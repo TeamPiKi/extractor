@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.depromeet.piki.contracts.extraction.v1.ExtractionResult;
 import com.depromeet.piki.contracts.extraction.v1.ParseResult;
 import com.depromeet.piki.extractor.common.storage.StoredImage;
+import com.depromeet.piki.extractor.support.TestImages;
 import com.depromeet.piki.extractor.extraction.PageContent;
 import com.depromeet.piki.extractor.extraction.http.PageFetchException;
 import com.depromeet.piki.extractor.image.gemini.GeminiImageResult;
@@ -18,6 +19,7 @@ import com.google.protobuf.Descriptors.FieldDescriptor;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -122,12 +124,13 @@ class ParseRequestProcessorIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @EnabledIf("com.depromeet.piki.extractor.support.VipsInstalled#orRunningInCi")
     @DisplayName("이미지 요청은 정책의 버킷과 모델로 추출한다")
     void imageSuccess() {
         stubGeminiClient.reset();
         stubImageStorage.onDownload = (bucket, key) -> {
             assertEquals("piki-dev-images", bucket);
-            return new StoredImage(new byte[] {1, 2, 3}, "image/png");
+            return new StoredImage(TestImages.png(10, 10), "image/png");
         };
         stubGeminiClient.build = request -> new GeminiImageResult("나이키 신발", 89000, "신발", "KRW", null);
 

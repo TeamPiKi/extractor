@@ -10,6 +10,7 @@ import com.depromeet.piki.extractor.domain.ProductSnapshotException;
 import com.depromeet.piki.extractor.extraction.gemini.GeminiApiException;
 import com.depromeet.piki.extractor.extraction.headless.HeadlessRenderException;
 import com.depromeet.piki.extractor.extraction.http.PageFetchException;
+import com.depromeet.piki.extractor.image.ImageConversionException;
 import com.depromeet.piki.extractor.image.domain.ProductImageException;
 import com.depromeet.piki.extractor.probe.ModelProbeException;
 import com.depromeet.piki.extractor.stream.ParseRequestException;
@@ -226,6 +227,12 @@ class ExtractionErrorCodeCatalogTest {
             new FactoryCase("ProductImageException.emptyImage", ProductImageException.emptyImage()),
             new FactoryCase("ProductImageException.unknownType", ProductImageException.unknownType()),
             new FactoryCase("ProductImageException.unsupportedType", ProductImageException.unsupportedType()),
+
+            new FactoryCase("ImageConversionException.tooLarge", ImageConversionException.tooLarge()),
+            new FactoryCase("ImageConversionException.unreadable", ImageConversionException.unreadable()),
+            new FactoryCase("ImageConversionException.tooSlow", ImageConversionException.tooSlow()),
+            new FactoryCase("ImageConversionException.busy", ImageConversionException.busy()),
+            new FactoryCase("ImageConversionException.interrupted", ImageConversionException.interrupted()),
 
             new FactoryCase("ImageStorageException.uploadFailed", ImageStorageException.uploadFailed(cause)),
             new FactoryCase("ImageStorageException.downloadFailed", ImageStorageException.downloadFailed(cause)),
