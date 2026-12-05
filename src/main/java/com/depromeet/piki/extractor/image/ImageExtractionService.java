@@ -34,24 +34,35 @@ public class ImageExtractionService {
         // 멀쩡한 raw 가 메타 결함만으로 비복구 실패하는 것을 막는다(key 확장자가 우리가 박은 신뢰값, content-type 은 fallback).
         String mimeType = mimeTypeFromKeyOrStored(key, stored);
         ProductImage original = ProductImage.of(stored.bytes(), mimeType);
-        Optional<ProductImage> normalized = imageNormalizer.normalize(original);
+        ConvertedImage converted = convert(bucket, key, original);
 
-        ImageExtraction extraction = productImageExtractor.extract(normalized.orElse(original), model);
+        ImageExtraction extraction = productImageExtractor.extract(converted, model);
 
-        Optional<ProductImage> cropped = normalized.flatMap(image -> crop(image, extraction));
+        Optional<ProductImage> cropped = crop(converted.image(), extraction);
         // 크롭이 불가능해도 올린다 — 호출자의 READY 불변식이 imageUrl 을 요구한다.
-        ProductImage result = cropped.or(() -> normalized).orElse(original);
+        ProductImage result = cropped.orElse(converted.image());
         String objectKey = "items/" + UUID.randomUUID() + "." + result.extension();
         String imageUrl = imageStorage.upload(bucket, result.bytes(), objectKey, result.mimeType());
-        // croppedUrl 이라는 이름과 달리 크롭하지 않은 사진(cropped=false)과 원본(normalized=false)이 섞여 있어 함께 남긴다
+        // croppedUrl 이라는 이름과 달리 크롭하지 않은 사진(cropped=false)도 섞여 있어 함께 남긴다
         log.info(
-            "image extract bucket={} key={} croppedUrl={} cropped={} normalized={}",
-            bucket, key, imageUrl, cropped.isPresent(), normalized.isPresent());
+            "image extract bucket={} key={} croppedUrl={} cropped={}",
+            bucket, key, imageUrl, cropped.isPresent());
 
         // 이미지 경로는 원본 URL 이 없어 finalUrl 도 없고, 추출이 Gemini 라 method 는 항상 LLM 이다.
         ProductSnapshot s = extraction.snapshot();
         return new ProductSnapshot(s.link(), s.name(), imageUrl, s.currentPrice(), s.currency())
             .withOrigin(null, ExtractionMethod.LLM);
+    }
+
+    private ConvertedImage convert(String bucket, String key, ProductImage original) {
+        try {
+            return imageNormalizer.normalize(original);
+        } catch (ImageConversionException e) {
+            log.warn(
+                "image rejected bucket={} key={} code={} reason={} mimeType={} bytes={}",
+                bucket, key, e.code(), e.getMessage(), original.mimeType(), original.bytes().length);
+            throw e;
+        }
     }
 
     private String mimeTypeFromKeyOrStored(String key, StoredImage stored) {

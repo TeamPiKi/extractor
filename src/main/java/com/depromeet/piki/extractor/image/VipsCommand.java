@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,12 +42,22 @@ public class VipsCommand {
 
     private final VipsProperties properties;
 
+    /** 메모리가 모자라 커널이 죽인 경우도 실패다. 시간 초과만 따로 둔 것은 기다린 시간이 섞였는지 호출자가 따지기 때문이다. */
+    sealed interface Outcome {
+
+        /** @param output 명령의 출력 앞부분 */
+        record Done(String output) implements Outcome {}
+
+        record Failed(int exitCode) implements Outcome {}
+
+        record TimedOut() implements Outcome {}
+    }
+
     /**
      * @param outputFile 명령의 출력을 받을 파일. root 인 JVM 이 여는 파일이라 변환 프로세스가 바꿔치기할 수 없는 디렉터리에
      *     있어야 한다. 링크로 바뀌면 JVM 이 다른 파일을 덮어쓴다.
-     * @return 명령의 출력 앞부분. 명령이 실패하거나 시간을 넘기면 빈 값이다.
      */
-    Optional<String> run(Path outputFile, Duration timeout, String... vipsCommand) throws IOException, InterruptedException {
+    Outcome run(Path outputFile, Duration timeout, String... vipsCommand) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(properties.sandboxCommand());
         command.addAll(List.of(vipsCommand));
         ProcessBuilder builder = new ProcessBuilder(command)
@@ -60,15 +69,15 @@ public class VipsCommand {
         try {
             if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
                 log.warn("{} 이 제한 시간을 넘겨 중단했다", vipsCommand[0]);
-                return Optional.empty();
+                return new Outcome.TimedOut();
             }
             String text = head(outputFile);
             if (process.exitValue() != 0) {
                 log.warn("{} 이 실패했다 exit={} output={}", vipsCommand[0], process.exitValue(),
                     text.substring(0, Math.min(text.length(), LOGGED_OUTPUT_CHARS)));
-                return Optional.empty();
+                return new Outcome.Failed(process.exitValue());
             }
-            return Optional.of(text);
+            return new Outcome.Done(text);
         } finally {
             // 제한 시간 초과·인터럽트로 빠져나올 때 프로세스가 남지 않게 한다. 죽은 뒤에 작업 디렉터리를 지워야 파일이 다시 생기지 않는다
             if (process.isAlive()) {
