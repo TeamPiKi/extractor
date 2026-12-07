@@ -2,6 +2,7 @@ package com.depromeet.piki.extractor.api;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.hamcrest.Matchers.notNullValue;
@@ -15,6 +16,7 @@ import com.depromeet.piki.extractor.image.gemini.GeminiImageResult;
 import com.depromeet.piki.extractor.support.IntegrationTestSupport;
 import com.depromeet.piki.extractor.support.StubGeminiClient;
 import com.depromeet.piki.extractor.support.StubImageStorage;
+import com.depromeet.piki.extractor.support.TestImages;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -57,11 +59,11 @@ class ExtractionImageIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @EnabledIf("com.depromeet.piki.extractor.support.VipsInstalled#orRunningInCi")
     @DisplayName("정상 이미지면 OCR 추출 후 크롭 결과를 업로드하고 200 과 업로드 URL 을 imageUrl 로 반환한다")
     void imageSuccess() throws Exception {
         stubGeminiClient.reset();
-        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(new byte[] {1, 2, 3}, "image/png");
-        // bbox 없이 반환 → 크롭을 건너뛰고 원본을 업로드한다.
+        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(TestImages.png(10, 10), "image/png");
         stubGeminiClient.build = request -> new GeminiImageResult("나이키 신발", 89000, "신발", "KRW", null);
 
         mockMvc().perform(post("/internal/extractions/image")
@@ -79,13 +81,14 @@ class ExtractionImageIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @EnabledIf("com.depromeet.piki.extractor.support.VipsInstalled#orRunningInCi")
     @DisplayName("download 가 content-type 메타를 못 줘도 key 확장자로 mimeType 을 복원해 200 으로 끝난다")
     void nullContentTypeRecoversFromKeyExtension() throws Exception {
         // S3 GetObject 가 content-type 메타를 안 싣는 상황 — 등록 때 호출자가 key 에 박은 확장자(.png)로 복원해야
         // 메타 결함이 IMAGE_UNSUPPORTED(비복구 확정 실패)로 새지 않는다. 호출자(core)엔 download 경로가 없어
         // 이 계약은 이 레포만 보증한다.
         stubGeminiClient.reset();
-        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(new byte[] {1, 2, 3}, null);
+        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(TestImages.png(10, 10), null);
         stubGeminiClient.build = request -> new GeminiImageResult("복원 상품", 12000, null, "KRW", null);
 
         mockMvc().perform(post("/internal/extractions/image")
@@ -154,26 +157,21 @@ class ExtractionImageIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("풀 수 없는 사진은 원본 확장자·content-type 으로 올린다 - 다른 형식으로 위장하지 않는다")
-    void uploadsOriginalFormatWhenCropIsImpossible() throws Exception {
-        // 변환에 실패하면 크롭을 건너뛴다(의도된 fallback). 그때 원본 바이트를 다른 형식으로 위장해 올리면
-        // 브라우저가 렌더링하지 못하는 파일이 저장된다 — prod 에서 실제로 그랬다(#35).
+    @EnabledIf("com.depromeet.piki.extractor.support.VipsInstalled#orRunningInCi")
+    @DisplayName("풀 수 없는 사진은 422 IMAGE_UNSUPPORTED 로 거절하고 Gemini 에 보내지도 올리지도 않는다")
+    void rejectsUnconvertibleImage() throws Exception {
         stubGeminiClient.reset();
         stubImageStorage.lastUploadedKey = null;
-        stubImageStorage.lastUploadedContentType = null;
-        byte[] heicBytes = {1, 2, 3, 4};
-        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(heicBytes, "image/heic");
-        stubGeminiClient.build = request ->
-            new GeminiImageResult("사진 상품", 30000, null, "KRW", new GeminiImageResult.BoundingBoxDto(100, 100, 500, 500));
+        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(new byte[] {1, 2, 3, 4}, "image/heic");
 
         mockMvc().perform(post("/internal/extractions/image")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body("items/raw/photo.heic")))
-            .andExpect(status().isOk());
+            .andExpect(status().isUnprocessableEntity())
+            .andExpect(jsonPath("$.code").value("IMAGE_UNSUPPORTED"));
 
-        assertEquals("image/heic", stubImageStorage.lastUploadedContentType);
-        assertTrue(stubImageStorage.lastUploadedKey.endsWith(".heic"));
-        assertArrayEquals(heicBytes, stubImageStorage.lastUploadedBytes, "크롭이 불가능하면 원본 바이트가 그대로 올라간다");
+        assertEquals(0, stubGeminiClient.invocations());
+        assertNull(stubImageStorage.lastUploadedKey);
     }
 
     @Test
@@ -206,10 +204,11 @@ class ExtractionImageIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @EnabledIf("com.depromeet.piki.extractor.support.VipsInstalled#orRunningInCi")
     @DisplayName("추출이 name 을 못 채워도 200 으로 채운 값을 반환한다 - 호출자가 INCOMPLETE 로 받는다")
     void incompleteExtraction() throws Exception {
         stubGeminiClient.reset();
-        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(new byte[] {1, 2, 3}, "image/png");
+        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(TestImages.png(10, 10), "image/png");
         stubGeminiClient.build = request -> new GeminiImageResult(null, 1000, null, "KRW", null);
 
         mockMvc().perform(post("/internal/extractions/image")
@@ -224,10 +223,11 @@ class ExtractionImageIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @EnabledIf("com.depromeet.piki.extractor.support.VipsInstalled#orRunningInCi")
     @DisplayName("이미지 경로는 추출값이 전부 비어도 업로드 결과가 있어 200 이다 - 사용자가 이름·가격을 채운다")
     void noExtractedValue() throws Exception {
         stubGeminiClient.reset();
-        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(new byte[] {1, 2, 3}, "image/png");
+        stubImageStorage.onDownload = (bucket, key) -> new StoredImage(TestImages.png(10, 10), "image/png");
         // 가격·이름 모두 없음. imageUrl 은 업로드 결과라 채워지므로, 값 0개를 만들려면 업로드 자체가 없어야 하는데
         // 이미지 경로에는 그 상태가 없다 — 그래서 이 판정은 link 경로에서 표면화된다(ExtractionLinkIntegrationTest).
         stubGeminiClient.build = request -> new GeminiImageResult(null, null, null, null, null);

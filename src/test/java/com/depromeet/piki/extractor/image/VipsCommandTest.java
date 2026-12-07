@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,21 +36,21 @@ class VipsCommandTest {
     @Test
     @DisplayName("성공한 명령의 출력을 돌려준다")
     void returnsOutput() throws Exception {
-        assertEquals(Optional.of("hello"), run(Duration.ofSeconds(5), "echo", "hello"));
+        assertEquals(new VipsCommand.Outcome.Done("hello"), run(Duration.ofSeconds(5), "echo", "hello"));
     }
 
     @Test
-    @DisplayName("실패로 끝난 명령은 빈 값이다")
-    void returnsEmptyWhenCommandFails() throws Exception {
-        assertEquals(Optional.empty(), run(Duration.ofSeconds(5), "false"));
+    @DisplayName("실패로 끝난 명령은 실패다")
+    void reportsFailureWithExitCode() throws Exception {
+        assertEquals(new VipsCommand.Outcome.Failed(1), run(Duration.ofSeconds(5), "false"));
     }
 
     @Test
-    @DisplayName("제한 시간 안에 끝나지 않는 명령은 죽이고 빈 값을 돌려준다")
+    @DisplayName("제한 시간 안에 끝나지 않는 명령은 죽이고 시간 초과를 돌려준다")
     void killsCommandOnTimeout() throws Exception {
         Path pidFile = workDir.resolve("pid");
 
-        assertEquals(Optional.empty(), run(Duration.ofSeconds(1), "sh", "-c", "echo $$ > " + pidFile + "; exec sleep 30"));
+        assertEquals(new VipsCommand.Outcome.TimedOut(), run(Duration.ofSeconds(1), "sh", "-c", "echo $$ > " + pidFile + "; exec sleep 30"));
 
         long pid = Long.parseLong(Files.readString(pidFile).strip());
         assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
@@ -60,7 +59,7 @@ class VipsCommandTest {
     @Test
     @DisplayName("서비스의 환경 변수를 물려주지 않는다")
     void doesNotInheritEnvironment() throws Exception {
-        String environment = run(Duration.ofSeconds(5), "env").orElseThrow();
+        String environment = ((VipsCommand.Outcome.Done) run(Duration.ofSeconds(5), "env")).output();
 
         assertEquals(
             List.of("MALLOC_ARENA_MAX", "PATH", "VIPS_BLOCK_UNTRUSTED", "VIPS_CONCURRENCY"),
@@ -73,7 +72,7 @@ class VipsCommandTest {
         assertThrows(IOException.class, () -> run(Duration.ofSeconds(5), "no-such-command"));
     }
 
-    private Optional<String> run(Duration timeout, String... command) throws Exception {
+    private VipsCommand.Outcome run(Duration timeout, String... command) throws Exception {
         return new VipsCommand(new VipsProperties(List.of(), timeout)).run(workDir.resolve("command.txt"), timeout, command);
     }
 }

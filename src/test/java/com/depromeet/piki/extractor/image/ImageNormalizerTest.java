@@ -2,7 +2,10 @@ package com.depromeet.piki.extractor.image;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.depromeet.piki.extractor.common.exception.ExtractionErrorCode;
 import com.depromeet.piki.extractor.image.domain.ProductImage;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -15,7 +18,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -89,22 +91,28 @@ class ImageNormalizerTest {
     }
 
     @Test
-    @DisplayName("픽셀 수가 상한을 넘는 사진은 풀지 않고 빈 값을 돌려준다")
+    @DisplayName("픽셀 수가 상한을 넘는 사진은 풀지 않고 확정 실패로 거절한다")
     void rejectsTooManyPixels() throws IOException {
-        assertEquals(Optional.empty(), normalizer.normalize(ProductImage.of(blackAndWhitePng(8000, 8000), "image/png")));
+        ProductImage huge = ProductImage.of(blackAndWhitePng(8000, 8000), "image/png");
+
+        ImageConversionException rejected = assertThrows(ImageConversionException.class, () -> normalizer.normalize(huge));
+        assertEquals(ExtractionErrorCode.IMAGE_UNSUPPORTED, rejected.code());
+        assertTrue(rejected.permanent());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"not an image", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"/>"})
-    @DisplayName("사진이 아닌 입력은 빈 값이다 - SVG 처럼 위험한 디코더를 타는 형식도 마찬가지다")
-    void returnsEmptyForUnsupportedInput(String content) {
+    @DisplayName("사진이 아닌 입력은 확정 실패로 거절한다 - SVG 처럼 위험한 디코더를 타는 형식도 마찬가지다")
+    void rejectsUnsupportedInput(String content) {
         ProductImage disguised = ProductImage.of(content.getBytes(StandardCharsets.UTF_8), "image/png");
 
-        assertEquals(Optional.empty(), normalizer.normalize(disguised));
+        ImageConversionException rejected = assertThrows(ImageConversionException.class, () -> normalizer.normalize(disguised));
+        assertEquals(ExtractionErrorCode.IMAGE_UNSUPPORTED, rejected.code());
+        assertTrue(rejected.permanent());
     }
 
     private ProductImage normalize(byte[] bytes, String mimeType) {
-        ProductImage normalized = normalizer.normalize(ProductImage.of(bytes, mimeType)).orElseThrow();
+        ProductImage normalized = normalizer.normalize(ProductImage.of(bytes, mimeType)).image();
         assertEquals("image/jpeg", normalized.mimeType());
         return normalized;
     }
