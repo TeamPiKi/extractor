@@ -106,13 +106,31 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
             return escalateToHeadless(link, categoryOf(e), authorized, model, identity, blockedDomains);
         }
         if (plainSnapshot.missingReadyField()) {
-            // 이대로 반환하면 응답 경계(ExtractionResultMapper.from)가 실패(UNTRUSTWORTHY_VALUE)로 닫는다 —
-            // 닫기 전에 브라우저 렌더 DOM 으로 한 번 더 시도한다. 승격은 plain 의 try 바깥이라 headless 실패가
-            // 위 catch 로 새어 재승격되는 일이 없고, 승격 결과가 여전히 불완전하면 그때 경계가 같은 실패로
-            // 닫는다(재승격 없음).
-            return escalateToHeadless(link, CATEGORY_INCOMPLETE_SNAPSHOT, authorized, model, identity, blockedDomains);
+            return completeWithRender(plainSnapshot, link, authorized, model, identity, blockedDomains);
         }
         return plainSnapshot;
+    }
+
+    /**
+     * 부분값도 성공 응답이라(호출자에서 INCOMPLETE, TeamPiKi/core#944) 렌더가 기한 초과나 실패로 끝나면 받아 둔
+     * 부분값으로 답한다. plain 의 try 바깥에서 부르므로 headless 실패가 재승격으로 이어지지 않는다.
+     */
+    private ProductSnapshot completeWithRender(
+        ProductSnapshot partial,
+        ProductLink link,
+        boolean authorized,
+        String model,
+        DeclaredIdentity identity,
+        BlockedDomains blockedDomains
+    ) {
+        if (ExtractionDeadline.passed()) {
+            return partial;
+        }
+        try {
+            return escalateToHeadless(link, CATEGORY_INCOMPLETE_SNAPSHOT, authorized, model, identity, blockedDomains);
+        } catch (RuntimeException headlessFailure) {
+            return partial;
+        }
     }
 
     /**
