@@ -9,6 +9,10 @@ import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.domain.ProductSnapshot;
 import com.depromeet.piki.extractor.extraction.ExtractionDeadline;
 import com.depromeet.piki.extractor.extraction.ProductLinkExtractor;
+import com.depromeet.piki.extractor.extraction.archive.PageArchive;
+import com.depromeet.piki.extractor.extraction.archive.PageOutcome;
+import com.depromeet.piki.extractor.extraction.archive.PageRecording;
+import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import com.depromeet.piki.extractor.image.ImageExtractionService;
 import com.google.protobuf.Descriptors.EnumValueDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
@@ -34,6 +38,7 @@ public class ParseRequestProcessor {
 
     private final ProductLinkExtractor productLinkExtractor;
     private final ImageExtractionService imageExtractionService;
+    private final PageArchive pageArchive;
 
     /** @return 요청 번호를 읽지 못해 결과를 쓸 수 없으면 empty. */
     Optional<Map<String, String>> process(Map<String, String> request, ExtractionPolicySnapshot policy, String source) {
@@ -41,13 +46,23 @@ public class ParseRequestProcessor {
         if (requestId.isEmpty()) {
             return Optional.empty();
         }
+        Optional<PageRecording> recording = recordingFor(request, source);
         try {
-            ProductSnapshot snapshot = extract(requestId.getAsLong(), request, policy, source);
-            return Optional.of(succeeded(requestId.getAsLong(), ExtractionResultMapper.from(snapshot)));
+            ProductSnapshot snapshot = extract(requestId.getAsLong(), request, policy, source, recording);
+            ExtractionResult extracted = ExtractionResultMapper.from(snapshot);
+            recording.ifPresent(pages -> pageArchive.store(pages, PageOutcome.ready(snapshot)));
+            return Optional.of(succeeded(requestId.getAsLong(), extracted));
         } catch (ExtractionException e) {
+            recording.ifPresent(pages -> pageArchive.store(pages, PageOutcome.failed(e.code())));
             logFailure(requestId.getAsLong(), source, e);
             return Optional.of(failed(requestId.getAsLong(), e));
         }
+    }
+
+    private Optional<PageRecording> recordingFor(Map<String, String> request, String source) {
+        boolean link = ParseRequest.InputType.LINK.name()
+            .equals(request.getOrDefault(ParseStreamContract.INPUT_TYPE_FIELD, ""));
+        return link && pageArchive.archives(source) ? Optional.of(new PageRecording()) : Optional.empty();
     }
 
     /** 배달 상한을 넘겨 추출하지 않고 닫는 요청의 결과. 요청 번호를 읽지 못하면 empty. */
@@ -61,10 +76,19 @@ public class ParseRequestProcessor {
         return Optional.of(failed(requestId.getAsLong(), failure));
     }
 
-    private ProductSnapshot extract(long requestId, Map<String, String> request, ExtractionPolicySnapshot policy, String source) {
+    private ProductSnapshot extract(
+        long requestId,
+        Map<String, String> request,
+        ExtractionPolicySnapshot policy,
+        String source,
+        Optional<PageRecording> recording
+    ) {
         String inputValue = request.getOrDefault(ParseStreamContract.INPUT_VALUE_FIELD, "");
         String inputType = request.getOrDefault(ParseStreamContract.INPUT_TYPE_FIELD, "");
         if (ParseRequest.InputType.LINK.name().equals(inputType)) {
+            if (recording.isPresent()) {
+                return PageTrace.recordingInto(recording.get(), () -> extractLink(requestId, inputValue, policy, source));
+            }
             return extractLink(requestId, inputValue, policy, source);
         }
         if (ParseRequest.InputType.IMAGE.name().equals(inputType)) {

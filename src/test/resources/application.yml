@@ -8,3 +8,9 @@ gemini:
 # 격리 명령(choom·setpriv)은 리눅스의 root 로만 쓸 수 있다. 변환 명령 자체는 실제로 실행한다.
 vips:
   sandbox-command: ""
+
+# 보관 경로를 통합 테스트에서 켠다. 업로드는 StubPageArchiveWriter 가 받는다.
+product:
+  extract:
+    page-archive:
+      bucket: test-pages

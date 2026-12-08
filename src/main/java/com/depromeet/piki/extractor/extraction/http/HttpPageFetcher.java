@@ -8,6 +8,8 @@ import com.depromeet.piki.extractor.domain.ProductSnapshotException;
 import com.depromeet.piki.extractor.extraction.PageContent;
 import com.depromeet.piki.extractor.extraction.PageFetcher;
 import com.depromeet.piki.extractor.extraction.PruningHtmlParser;
+import com.depromeet.piki.extractor.extraction.archive.CopyingInputStream;
+import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import com.google.common.io.ByteStreams;
 import com.google.common.io.CountingInputStream;
 import java.io.BufferedInputStream;
@@ -273,7 +275,9 @@ public class HttpPageFetcher implements PageFetcher {
     private PruningHtmlParser.Pruned readPruned(ProductLink current, MediaType contentType, InputStream body)
         throws IOException {
         CountingInputStream counting = new CountingInputStream(body);
-        BufferedInputStream buffered = new BufferedInputStream(ByteStreams.limit(counting, MAX_FETCH_BYTES));
+        InputStream limited = ByteStreams.limit(counting, MAX_FETCH_BYTES);
+        InputStream source = PageTrace.active() ? new CopyingInputStream(limited) : limited;
+        BufferedInputStream buffered = new BufferedInputStream(source);
         buffered.mark(META_SCAN_BYTES);
         byte[] head = buffered.readNBytes(META_SCAN_BYTES);
         if (head.length == 0) {
@@ -282,10 +286,15 @@ public class HttpPageFetcher implements PageFetcher {
         }
         buffered.reset();
 
-        Reader reader = new InputStreamReader(buffered, charsetOf(contentType, head));
+        Charset charset = charsetOf(contentType, head);
+        Reader reader = new InputStreamReader(buffered, charset);
         PruningHtmlParser.Pruned pruned = PruningHtmlParser.parse(reader, current.value().toString());
-        if (counting.getCount() >= MAX_FETCH_BYTES) {
+        boolean capped = counting.getCount() >= MAX_FETCH_BYTES;
+        if (capped) {
             log.warn("link fetch stopped at byte cap bytes={} url={}", counting.getCount(), current.safeLogString());
+        }
+        if (source instanceof CopyingInputStream copying) {
+            PageTrace.plainPage(current, copying.gzipped(), charset, capped || pruned.truncated() || copying.truncated());
         }
         return pruned;
     }

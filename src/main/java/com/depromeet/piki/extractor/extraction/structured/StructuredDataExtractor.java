@@ -4,6 +4,7 @@ import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.domain.ProductSnapshot;
 import com.depromeet.piki.extractor.domain.ProductSnapshotException;
 import com.depromeet.piki.extractor.extraction.PageContent;
+import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -130,6 +131,7 @@ public class StructuredDataExtractor {
 
     /** 전 몰 공통 규칙이라 오탐은 운영 로그로만 찾을 수 있다 — LLM 보강 로그와 같은 머리말로 출처를 남긴다. */
     private StructuredExtraction.Extracted filled(ProductSnapshot snapshot, String source, ProductLink link) {
+        PageTrace.event("originalPrice via=" + source);
         log.info(
             "extract originalPrice via={} discounted={} url={}",
             source,

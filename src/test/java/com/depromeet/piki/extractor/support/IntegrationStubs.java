@@ -49,6 +49,12 @@ public class IntegrationStubs {
 
     @Bean
     @Primary
+    StubPageArchiveWriter pageArchiveWriter() {
+        return new StubPageArchiveWriter();
+    }
+
+    @Bean
+    @Primary
     StubParseStreamConnector parseStreamConnector() {
         return new StubParseStreamConnector();
     }

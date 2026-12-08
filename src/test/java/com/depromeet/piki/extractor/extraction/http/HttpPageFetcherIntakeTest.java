@@ -11,12 +11,16 @@ import com.depromeet.piki.extractor.domain.DeclaredIdentity;
 import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.domain.ProductSnapshotException;
 import com.depromeet.piki.extractor.extraction.PageContent;
+import com.depromeet.piki.extractor.extraction.archive.PageRecording;
+import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import com.google.common.io.CountingInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.GZIPInputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -108,6 +112,30 @@ class HttpPageFetcherIntakeTest {
 
         assertEquals(ExtractionErrorCode.UPSTREAM_ERROR, e.code());
         assertFalse(e.permanent());
+    }
+
+    @Test
+    @DisplayName("보관 중인 요청은 가지치기 전 원문을 그대로 남긴다")
+    void recordsOriginalBeforePruning() {
+        String original = "<html><head><script>var state = {\"price\": 39000};</script></head><body>운동화</body></html>";
+        PageRecording recording = new PageRecording();
+
+        PageContent page = PageTrace.recordingInto(recording, () -> fetch(html(original), MediaType.TEXT_HTML));
+
+        assertFalse(page.document().html().contains("39000"), "가지친 문서에는 스크립트가 없다");
+        PageRecording.PlainPage plain = recording.plain().orElseThrow();
+        assertEquals(original, new String(gunzip(plain.gzippedHtml()), StandardCharsets.UTF_8));
+        assertEquals(URL, plain.url().value().toString());
+        assertEquals(StandardCharsets.UTF_8, plain.charset());
+        assertFalse(plain.truncated());
+    }
+
+    private static byte[] gunzip(byte[] gzipped) {
+        try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(gzipped))) {
+            return in.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private PageContent fetch(InputStream body, MediaType contentType) {

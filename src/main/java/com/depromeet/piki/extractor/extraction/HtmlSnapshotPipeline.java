@@ -3,6 +3,7 @@ package com.depromeet.piki.extractor.extraction;
 import com.depromeet.piki.extractor.domain.ExtractionMethod;
 import com.depromeet.piki.extractor.domain.ProductSnapshot;
 import com.depromeet.piki.extractor.domain.ProductSnapshotException;
+import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import com.depromeet.piki.extractor.extraction.gemini.GeminiApiException;
 import com.depromeet.piki.extractor.extraction.rule.MallRule;
 import com.depromeet.piki.extractor.extraction.rule.MallRuleSource;
@@ -88,6 +89,7 @@ public class HtmlSnapshotPipeline {
             return;
         }
         if (applied.discarded()) {
+            PageTrace.event("rule=" + applied.rule().id() + " result=discarded");
             // 몰의 구조가 바뀌었다는 신호다. 알림이 이 줄을 센다
             log.warn(
                 "extract rule={} result=discarded unread={} url={}",
@@ -97,6 +99,7 @@ public class HtmlSnapshotPipeline {
             );
             return;
         }
+        PageTrace.event("rule=" + applied.rule().id() + " result=applied");
         log.info(
             "extract rule={} result=applied noDiscount={} missing={} url={}",
             applied.rule().id(),
@@ -170,8 +173,15 @@ public class HtmlSnapshotPipeline {
             case StructuredExtraction.Extracted extracted ->
                 structuredSnapshot(extracted, page, timing, model, deferHiddenOriginalPrice);
             case StructuredExtraction.Miss miss when nothingForLlm -> throw skippedShell(miss, page, timing);
-            case StructuredExtraction.Miss miss -> llmResult(
-                keepingRuleValues(llmSnapshot(miss, document, page, timing, model), parsed.ruleKept()), document);
+            case StructuredExtraction.Miss miss -> {
+                ProductSnapshot merged =
+                    keepingRuleValues(llmSnapshot(miss, document, page, timing, model), parsed.ruleKept());
+                boolean ruleOriginalPrice = parsed.ruleKept() != null && parsed.ruleKept().currentPrice() != null;
+                if (merged.originalPrice() != null && !ruleOriginalPrice) {
+                    PageTrace.originalPriceFromLlm();
+                }
+                yield llmResult(merged, document);
+            }
         };
     }
 
@@ -222,6 +232,7 @@ public class HtmlSnapshotPipeline {
         String model,
         boolean deferHiddenOriginalPrice
     ) {
+        PageTrace.event("via=structured");
         log.info(
             "extract via=structured {} html={}chars url={}",
             timing,
@@ -252,10 +263,12 @@ public class HtmlSnapshotPipeline {
         // sanitize 가 Document 를 변형하기 전에 판정한다
         boolean priceVisible = VisiblePrices.contains(page.document(), currentPrice);
         if (deferHiddenOriginalPrice && !priceVisible) {
+            PageTrace.event("originalPrice via=llm result=deferred_render");
             log.info("extract originalPrice via=llm result=deferred_render url={}", page.link().safeLogString());
             return new Result(snapshot, true, true);
         }
         if (ExtractionDeadline.passed()) {
+            PageTrace.event("originalPrice via=llm result=skipped_deadline");
             log.info("extract originalPrice via=llm result=skipped_deadline url={}", page.link().safeLogString());
             return Result.settled(snapshot);
         }
@@ -270,11 +283,16 @@ public class HtmlSnapshotPipeline {
             ProductSnapshot enrichedSnapshot = unverifiedSingle
                 ? snapshot
                 : snapshot.withOriginalPrice(enriched.isPresent() ? enriched.getAsInt() : null);
+            String enrichment = unverifiedSingle ? "unverified_single" : enrichmentResult(enriched, enrichedSnapshot);
+            PageTrace.event("originalPrice via=llm result=" + enrichment);
+            if (enrichedSnapshot.originalPrice() != null) {
+                PageTrace.originalPriceFromLlm();
+            }
             // null(근거 없음)·rejected(판매가 미만)·unverified_single(본문에 안 보이는 판매가를 정가로 단정)을 갈라 둔다 —
             // 프롬프트 품질은 이 로그로만 본다
             log.info(
                 "extract originalPrice via=llm result={} discounted={} priceVisible={} llm={}ms remaining={} url={}",
-                unverifiedSingle ? "unverified_single" : enrichmentResult(enriched, enrichedSnapshot),
+                enrichment,
                 enrichedSnapshot.originalPrice() != null && enrichedSnapshot.originalPrice() > currentPrice,
                 priceVisible,
                 (System.nanoTime() - llmStart) / 1_000_000,
@@ -283,6 +301,7 @@ public class HtmlSnapshotPipeline {
             );
             return Result.settled(enrichedSnapshot);
         } catch (GeminiApiException e) {
+            PageTrace.event("originalPrice via=llm result=failed");
             log.warn(
                 "extract originalPrice via=llm result=failed llm={}ms url={} cause={}",
                 (System.nanoTime() - llmStart) / 1_000_000,
@@ -305,6 +324,7 @@ public class HtmlSnapshotPipeline {
      * 상품 페이지"가 실재하면 그 몰의 host 가 이 라인에 반복 등장하므로, 배포 후 분포로 판정을 조정한다.
      */
     private ProductSnapshotException skippedShell(StructuredExtraction.Miss miss, PageContent page, String timing) {
+        PageTrace.event("via=skipped_shell reason=" + miss.reason());
         log.info(
             "extract via=skipped_shell reason={} {} html={}chars url={}",
             miss.reason(),
@@ -326,6 +346,7 @@ public class HtmlSnapshotPipeline {
         long llmStart = System.nanoTime();
         ProductSnapshot snapshot = geminiHtmlExtractor.extract(document, page.link(), model);
         long llmMs = (System.nanoTime() - llmStart) / 1_000_000;
+        PageTrace.event("via=llm reason=" + miss.reason());
         log.info(
             "extract via=llm reason={} {} llm={}ms html={}chars url={}",
             miss.reason(),
