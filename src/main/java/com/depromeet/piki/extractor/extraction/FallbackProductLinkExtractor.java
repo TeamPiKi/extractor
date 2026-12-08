@@ -113,7 +113,8 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
 
     /**
      * 부분값도 성공 응답이라(호출자에서 INCOMPLETE, TeamPiKi/core#944) 렌더가 기한 초과나 실패로 끝나면 받아 둔
-     * 부분값으로 답한다. plain 의 try 바깥에서 부르므로 headless 실패가 재승격으로 이어지지 않는다.
+     * 부분값으로 답한다. 계약 오류만 잡아 불변식 위반은 그대로 500 으로 드러낸다. plain 의 try 바깥에서 부르므로
+     * headless 실패가 재승격으로 이어지지 않는다.
      */
     private ProductSnapshot completeWithRender(
         ProductSnapshot partial,
@@ -124,11 +125,14 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
         BlockedDomains blockedDomains
     ) {
         if (ExtractionDeadline.passed()) {
+            PageTrace.event("escalate=headless outcome=skipped_deadline plainCategory=" + CATEGORY_INCOMPLETE_SNAPSHOT);
+            log.info("extract escalate=headless outcome=skipped_deadline plainCategory={} url={}",
+                CATEGORY_INCOMPLETE_SNAPSHOT, link.safeLogString());
             return partial;
         }
         try {
             return escalateToHeadless(link, CATEGORY_INCOMPLETE_SNAPSHOT, authorized, model, identity, blockedDomains);
-        } catch (RuntimeException headlessFailure) {
+        } catch (ExtractionException headlessFailure) {
             return partial;
         }
     }
@@ -172,7 +176,7 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
      * plain 으로 못 끝내(차단 또는 불완전 결과) headless 로 넘긴다. 결과를 outcome 으로 집계하되 "무엇이 escalate
      * 됐나"를 category(fetch 실패 코드명 또는 INCOMPLETE_SNAPSHOT)로 쪼갠다 — 무조건 폴백이라 낭비(특히 일시
      * 오류를 헤드리스로 보냈는데 실패)가 생기므로, 그 비율을 category 별로 봐서 후속 per-host 튜닝의 근거로
-     * 삼는다(메트릭=추세, host 로그=원장). headless 예외는 그대로 상위로 전파해 API 계층의 계약 매핑에 맡긴다.
+     * 삼는다(메트릭=추세, host 로그=원장). headless 예외는 기록 뒤 그대로 던지고, 부분값을 쥔 호출부만 그 부분값으로 답한다.
      *
      * <p>라벨 키 집합 {@code outcome, category} 는 이 카운터의 모든 발행 경로에서 동일해야 한다.
      * outcome=success 는 "요청을 살렸다"(완전한 READY snapshot 확보)다 — 판정 규칙은
@@ -200,7 +204,7 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
             // outcome=failed 집계가 빠지지 않게. 여기선 기록만 하고 그대로 rethrow 하므로(swallow 아님) Error 의미는 보존된다.
             escalationCounter(OUTCOME_FAILED, category).increment();
             PageTrace.event("escalate=headless outcome=failed");
-            // info 인 이유: 이 실패는 예외로 상위에 전파돼 호출자의 파싱 실패 알림이 되므로, 여기서 warn 을 더하면 같은 실패가 두 번 울린다.
+            // info 인 이유: 이 실패는 상위의 파싱 실패 알림이나 부분값(INCOMPLETE)으로 호출자에게 드러나므로, warn 을 더하면 같은 일이 두 번 울린다.
             log.info(
                 "extract escalate=headless outcome=failed plainCategory={} headlessCause={} url={}",
                 category,
@@ -264,8 +268,8 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
     }
 
     /**
-     * 필수 승격은 잃을 것이 없어 기한을 넘겨도 시작하지만, 이 승격은 완성된 응답을 쥐고 있다. 렌더와 렌더 뒤
-     * 정가 LLM 의 최악 합이 남은 시간에 안 들어가면 시작하지 않는다 — 넘치면 성공이던 요청이 일시 실패가 된다.
+     * 다른 승격은 기한이 남아 있기만 하면 시작하지만, 이 승격은 완성된 응답을 쥐고 있다. 렌더와 렌더 뒤
+     * 정가 LLM 의 최악 합이 남은 시간에 안 들어가면 시작하지 않는다. 넘치면 성공이던 요청이 일시 실패가 된다.
      */
     private boolean fitsRemainingBudget() {
         OptionalLong remaining = ExtractionDeadline.remainingMillis();
@@ -292,8 +296,8 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
     }
 
     /**
-     * headless 결과의 성공 판정. 예외 없이 반환됐어도 READY 필수 필드가 비면 응답 경계에서 실패로 닫히는
-     * 결과다 — 그걸 success 로 세면 구제 성공률(escalation)·직행 성공률(headless_first)이 실제보다 부푼다.
+     * headless 결과의 성공 판정. 예외 없이 반환됐어도 READY 필수 필드가 비면 부분값(호출자에서 INCOMPLETE)이다.
+     * 그걸 success 로 세면 구제 성공률(escalation)·직행 성공률(headless_first)이 실제보다 부푼다.
      * outcome 은 예외 여부가 아니라 "요청을 살렸는가"를 센다.
      */
     private String outcomeOf(ProductSnapshot snapshot) {

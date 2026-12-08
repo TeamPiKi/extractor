@@ -358,13 +358,30 @@ class FallbackProductLinkExtractorTest {
         FakeStrategy headless = new FakeStrategy(l -> {
             throw new IllegalStateException("headless 는 호출되면 안 됨");
         });
-        FallbackProductLinkExtractor extractor = fallback(true, plain, headless);
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        FallbackProductLinkExtractor extractor = fallback(true, plain, headless, registry);
 
         ProductSnapshot result = ExtractionDeadline.within(
             Duration.ZERO, () -> extractor.extract(link, false, null, DeclaredIdentity.DEFAULT, BlockedDomains.NONE));
 
         assertEquals(incomplete, result);
         assertEquals(0, headless.calls);
+        assertEquals(0, registry.find("product.extract.escalation").counters().size());
+    }
+
+    @Test
+    @DisplayName("불완전 승격에서 headless 가 계약 밖 예외(불변식 위반)를 던지면 부분값으로 덮지 않고 전파한다")
+    void incompleteEscalationPropagatesInvariantViolation() {
+        FakeStrategy plain = new FakeStrategy(l -> incomplete);
+        FakeStrategy headless = new FakeStrategy(l -> {
+            throw new IllegalStateException("렌더 응답 불변식 위반");
+        });
+
+        assertThrows(
+            IllegalStateException.class,
+            () -> fallback(true, plain, headless).extract(link, false, null, DeclaredIdentity.DEFAULT, BlockedDomains.NONE)
+        );
+        assertEquals(1, headless.calls);
     }
 
     @Test
