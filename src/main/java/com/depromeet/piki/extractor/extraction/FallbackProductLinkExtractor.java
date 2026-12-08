@@ -5,6 +5,7 @@ import com.depromeet.piki.extractor.domain.BlockedDomains;
 import com.depromeet.piki.extractor.domain.DeclaredIdentity;
 import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.domain.ProductSnapshot;
+import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import com.depromeet.piki.extractor.extraction.gemini.GeminiHttpClient;
 import com.depromeet.piki.extractor.extraction.http.PageFetchException;
 import com.depromeet.piki.extractor.extraction.rule.MallRule;
@@ -86,6 +87,7 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
         // 입력 주소만으로 렌더가 필요한 몰임을 알면 버려질 정적 fetch 를 하지 않는다
         Optional<MallRule> renderFirst = mallRuleSource.current().renderFirst(link);
         if (renderFirst.isPresent()) {
+            PageTrace.event("rule=" + renderFirst.get().id() + " fetch=render");
             log.info("extract rule={} fetch=render url={}", renderFirst.get().id(), link.safeLogString());
             return headless.extract(link, authorized, model, identity, blockedDomains);
         }
@@ -130,10 +132,12 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
         if (ExtractionDeadline.passed()) {
             return required.withoutRender();
         }
+        PageTrace.event("rule=" + required.ruleId() + " fetch=render after=plain");
         log.info("extract rule={} fetch=render after=plain url={}", required.ruleId(), link.safeLogString());
         try {
             return headless.extract(link, authorized, model, identity, blockedDomains);
         } catch (RuntimeException headlessFailure) {
+            PageTrace.event("rule=" + required.ruleId() + " fetch=render outcome=failed");
             log.info(
                 "extract rule={} fetch=render outcome=failed headlessCause={} url={}",
                 required.ruleId(),
@@ -166,15 +170,18 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
     ) {
         Objects.requireNonNull(category, "category");
         ExtractionDeadline.requireNotPassed("headless");
+        PageTrace.event("escalate=headless plainCategory=" + category);
         log.info("extract escalate=headless plainCategory={} url={}", category, link.safeLogString());
         try {
             ProductSnapshot snapshot = headless.extract(link, authorized, model, identity, blockedDomains);
             escalationCounter(outcomeOf(snapshot), category).increment();
+            PageTrace.event("escalate=headless outcome=" + outcomeOf(snapshot));
             return snapshot;
         } catch (Throwable headlessFailure) {
             // Exception 이 아니라 Throwable 을 잡는다: headless 구현이 미구현 오류나 OOM 등 Error 로 실패해도
             // outcome=failed 집계가 빠지지 않게. 여기선 기록만 하고 그대로 rethrow 하므로(swallow 아님) Error 의미는 보존된다.
             escalationCounter(OUTCOME_FAILED, category).increment();
+            PageTrace.event("escalate=headless outcome=failed");
             // info 인 이유: 이 실패는 예외로 상위에 전파돼 호출자의 파싱 실패 알림이 되므로, 여기서 warn 을 더하면 같은 실패가 두 번 울린다.
             log.info(
                 "extract escalate=headless outcome=failed plainCategory={} headlessCause={} url={}",
@@ -202,15 +209,18 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
     ) {
         ProductSnapshot plainSnapshot = hidden.plainSnapshot();
         if (!fitsRemainingBudget()) {
+            PageTrace.event("escalate=headless outcome=skipped_deadline plainCategory=" + CATEGORY_ORIGINAL_PRICE_HIDDEN);
             log.info("extract escalate=headless outcome=skipped_deadline plainCategory={} url={}",
                 CATEGORY_ORIGINAL_PRICE_HIDDEN, link.safeLogString());
             return hidden.lastResort();
         }
+        PageTrace.event("escalate=headless plainCategory=" + CATEGORY_ORIGINAL_PRICE_HIDDEN);
         log.info("extract escalate=headless plainCategory={} url={}", CATEGORY_ORIGINAL_PRICE_HIDDEN, link.safeLogString());
         ProductSnapshot rendered;
         try {
             rendered = headless.extract(link, authorized, model, identity, blockedDomains);
         } catch (RuntimeException headlessFailure) {
+            PageTrace.event("escalate=headless outcome=failed plainCategory=" + CATEGORY_ORIGINAL_PRICE_HIDDEN);
             log.info(
                 "extract escalate=headless outcome=failed plainCategory={} headlessCause={} url={}",
                 CATEGORY_ORIGINAL_PRICE_HIDDEN,
@@ -223,9 +233,11 @@ public class FallbackProductLinkExtractor implements ProductLinkExtractor {
         }
         boolean samePrice = Objects.equals(rendered.currentPrice(), plainSnapshot.currentPrice());
         ProductSnapshot revealed = samePrice ? plainSnapshot.withOriginalPrice(rendered.originalPrice()) : plainSnapshot;
+        String outcome = revealedOutcome(rendered, samePrice, revealed);
+        PageTrace.event("escalate=headless outcome=" + outcome + " plainCategory=" + CATEGORY_ORIGINAL_PRICE_HIDDEN);
         log.info(
             "extract escalate=headless outcome={} plainCategory={} discounted={} url={}",
-            revealedOutcome(rendered, samePrice, revealed),
+            outcome,
             CATEGORY_ORIGINAL_PRICE_HIDDEN,
             revealed.originalPrice() != null && revealed.originalPrice() > revealed.currentPrice(),
             link.safeLogString()

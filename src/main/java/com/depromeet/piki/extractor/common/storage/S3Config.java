@@ -7,7 +7,7 @@ import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 
-/** 이미지(OCR) 경로용 S3Client 빈. presign 을 하지 않으므로 S3Presigner 빈은 없다. */
+/** 이미지 경로와 페이지 보관이 함께 쓰는 S3Client 빈. presign 을 하지 않으므로 S3Presigner 빈은 없다. */
 @Configuration
 public class S3Config {
 

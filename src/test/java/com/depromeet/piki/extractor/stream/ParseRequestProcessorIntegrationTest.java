@@ -1,5 +1,6 @@
 package com.depromeet.piki.extractor.stream;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,13 +15,20 @@ import com.depromeet.piki.extractor.image.gemini.GeminiImageResult;
 import com.depromeet.piki.extractor.support.IntegrationTestSupport;
 import com.depromeet.piki.extractor.support.StubGeminiClient;
 import com.depromeet.piki.extractor.support.StubImageStorage;
+import com.depromeet.piki.extractor.support.StubPageArchiveWriter;
+import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import com.depromeet.piki.extractor.support.StubPageFetcher;
 import com.google.protobuf.Descriptors.FieldDescriptor;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 스트림 요청 한 건이 실제 추출 파이프라인을 거쳐 결과 항목이 되는지 검증한다. 외부 경계만 stub 이고, 스트림 자체의
@@ -47,6 +55,9 @@ class ParseRequestProcessorIntegrationTest extends IntegrationTestSupport {
 
     @Autowired
     private StubImageStorage stubImageStorage;
+
+    @Autowired
+    private StubPageArchiveWriter stubPageArchiveWriter;
 
     private static Map<String, String> request(String inputType, String inputValue) {
         return Map.of("requestId", "42", "inputType", inputType, "inputValue", inputValue);
@@ -181,5 +192,29 @@ class ParseRequestProcessorIntegrationTest extends IntegrationTestSupport {
         Map<String, String> result = processor.exhausted(request("LINK", "https://shop.example.com/p/1"), "test").orElseThrow();
 
         assertEquals(Map.of("requestId", "42", "code", "DELIVERY_EXHAUSTED"), result);
+    }
+
+    @Test
+    @DisplayName("prod 링크 요청은 받은 페이지와 결과를 보관한다")
+    void prodLinkIsArchived() {
+        stubGeminiClient.reset();
+        stubPageArchiveWriter.reset();
+        // 실제 fetcher 가 원문을 남기는 자리는 HttpPageFetcherIntakeTest 가 본다. 여기선 그 기록이 보관까지 이어지는지만 본다
+        stubPageFetcher.build = link -> {
+            PageTrace.plainPage(link, new byte[] {1}, StandardCharsets.UTF_8, false);
+            return PageContent.of(link, STRUCTURED_HTML);
+        };
+
+        processor.process(request("LINK", "https://shop.example.com/p/1"), ExtractionPolicySnapshot.DEFAULT, "prod");
+
+        await().atMost(Duration.ofSeconds(5)).until(() -> stubPageArchiveWriter.puts().size() == 2);
+        List<StubPageArchiveWriter.Put> puts = stubPageArchiveWriter.puts();
+        assertTrue(puts.getFirst().key().startsWith("pages/shop.example.com/"), puts.getFirst().key());
+        assertTrue(puts.getFirst().key().endsWith("/plain.html.gz"));
+        assertEquals("test-pages", puts.getFirst().bucket());
+        JsonNode meta = JsonMapper.builder().build().readTree(puts.getLast().bytes());
+        assertEquals("ready", meta.get("outcome").asString());
+        assertEquals("found", meta.get("originalPriceStatus").asString());
+        assertEquals("via=structured", meta.get("events").get(0).asString());
     }
 }

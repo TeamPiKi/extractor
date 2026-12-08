@@ -5,6 +5,7 @@ import com.depromeet.piki.extractor.domain.DeclaredIdentity;
 import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.domain.ProductSnapshot;
 import com.depromeet.piki.extractor.domain.ProductSnapshotException;
+import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import com.depromeet.piki.extractor.extraction.headless.HeadlessRenderException;
 import com.depromeet.piki.extractor.extraction.headless.HeadlessRenderer;
 import com.depromeet.piki.extractor.extraction.headless.RenderedHop;
@@ -71,6 +72,7 @@ public class HeadlessProductLinkExtractor implements LinkExtractionStrategy {
             }
             HtmlSnapshotPipeline.Parsed parsed = htmlSnapshotPipeline.parse(page, candidate.dom());
             if (parsed.result() instanceof StructuredExtraction.Extracted) {
+                traceRendered(candidate, hops);
                 return htmlSnapshotPipeline.extract(page, parsed, timing, model);
             }
             boolean challenge = HeadlessBlockSignal.isChallenge(page.document());
@@ -110,6 +112,7 @@ public class HeadlessProductLinkExtractor implements LinkExtractionStrategy {
         String timing,
         String model
     ) {
+        traceRendered(chosen.candidate(), hops);
         try {
             return htmlSnapshotPipeline.extract(chosen.page(), chosen.parsed(), timing, model);
         } catch (ProductSnapshotException e) {
@@ -148,6 +151,12 @@ public class HeadlessProductLinkExtractor implements LinkExtractionStrategy {
             throw HeadlessRenderException.upstream("렌더 HTML 이 없다", null);
         }
         return pages;
+    }
+
+    private static void traceRendered(Candidate candidate, List<RenderedHop> hops) {
+        String hop = "%d/%d %s".formatted(
+            hops.indexOf(candidate.hop()) + 1, hops.size(), candidate.dom() ? "dom" : "body");
+        PageTrace.renderedPage(candidate.hop().url(), candidate.html(), hop);
     }
 
     private static List<Candidate> candidates(List<RenderedHop> hops) {

@@ -44,7 +44,7 @@ class ParseStreamConsumersE2ETest {
             ParseStreamConsumers consumers = new ParseStreamConsumers(
                 properties,
                 new LettuceParseStreamConnector(properties),
-                new ParseRequestProcessor(null, null),
+                new ParseRequestProcessor(null, null, null),
                 new HeadlessExtractionProperties(false, "", Duration.ofSeconds(2), Duration.ofSeconds(20), true, ""));
             consumers.start();
             try {

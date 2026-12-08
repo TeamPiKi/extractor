@@ -262,7 +262,7 @@ jobs:
             if ! PARAM_COUNT="$(printf '%s' "$PARAMS_JSON" | bash /tmp/piki-blocks/ssm_env.sh --out "$ENV_FILE" \
               --reserve JAVA_TOOL_OPTIONS --reserve MALLOC_ARENA_MAX --reserve TRACING_OTLP_ENABLED --reserve OTLP_ENDPOINT \
               --reserve LOGGING_STRUCTURED_FORMAT_CONSOLE --reserve PRODUCT_EXTRACT_HEADLESS_BASE_URL \
-              --reserve PRODUCT_EXTRACT_RULES_REDIS_ADDRESS \
+              --reserve PRODUCT_EXTRACT_RULES_REDIS_ADDRESS --reserve PRODUCT_EXTRACT_PAGE_ARCHIVE_BUCKET \
               --reserve PRODUCT_EXTRACT_STREAM_SOURCES_0_NAME --reserve PRODUCT_EXTRACT_STREAM_SOURCES_0_REDIS_ADDRESS \
               --reserve PRODUCT_EXTRACT_STREAM_SOURCES_1_NAME --reserve PRODUCT_EXTRACT_STREAM_SOURCES_1_REDIS_ADDRESS)"; then
               echo "::error::SSM 파라미터 -> env 파일 변환 실패 (파라미터 0개 · 다중행 값 · 예약 이름 충돌 - 블록 stderr 참조)"
@@ -295,6 +295,8 @@ jobs:
             # pull 자격은 instance role 의 ecr-pull 정책(infra/extractor/ecr.tf). run_container --pull 이 이 로그인을 쓴다.
             ACCOUNT="$(docker run --rm --network host "$AWSCLI_IMAGE" sts get-caller-identity --query Account --output text)"
             REGISTRY="$ACCOUNT.dkr.ecr.ap-northeast-2.amazonaws.com"
+            # 추출 페이지 보관 버킷. 이름 형식의 정본은 infra/extractor/pages.tf
+            echo "PRODUCT_EXTRACT_PAGE_ARCHIVE_BUCKET=piki-extraction-pages-$ACCOUNT" >> "$ENV_FILE"
             IMAGE="$REGISTRY/piki-extractor:$IMAGE_TAG"
             docker run --rm --network host "$AWSCLI_IMAGE" ecr get-login-password --region ap-northeast-2 \
               | docker login --username AWS --password-stdin "$REGISTRY"
