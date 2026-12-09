@@ -6,7 +6,9 @@ import com.depromeet.piki.contracts.extraction.v1.FieldSource;
 import com.depromeet.piki.contracts.extraction.v1.JsonSource;
 import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.extraction.rule.RuleReading.Field;
+import com.depromeet.piki.extractor.extraction.rule.RuleReading.State;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -38,6 +40,9 @@ public final class MallRule {
     /** 깊이 중첩된 선택자는 해석 단계에서 스택을 넘긴다. 사람이 쓰는 선택자는 이 길이를 넘지 않는다. */
     private static final int MAX_EXPRESSION_LENGTH = 500;
     private static final String HTTPS = "https://";
+    /** 정본은 contracts/extraction.proto 의 FirstOf. */
+    private static final int MIN_FIRST_OF_SOURCES = 2;
+    private static final int MAX_FIRST_OF_SOURCES = 5;
 
     private sealed interface Source permits Css, Json {
     }
@@ -52,10 +57,10 @@ public final class MallRule {
     private final String host;
     private final Evaluator marker;
     private final boolean render;
-    private final Source name;
-    private final Source imageUrl;
-    private final Source currentPrice;
-    private final Source originalPrice;
+    private final List<Source> name;
+    private final List<Source> imageUrl;
+    private final List<Source> currentPrice;
+    private final List<Source> originalPrice;
     private final boolean noDiscountWhenAbsent;
 
     private MallRule(ExtractionRule rule) {
@@ -68,10 +73,10 @@ public final class MallRule {
             throw new InvalidRuleException("대상(host·marker)이 없다");
         }
         this.render = rule.getFetch() == ExtractionRule.FetchMode.RENDER;
-        this.name = rule.hasName() ? source(rule.getName(), "name") : null;
-        this.imageUrl = rule.hasImageUrl() ? source(rule.getImageUrl(), "imageUrl") : null;
-        this.currentPrice = rule.hasCurrentPrice() ? source(rule.getCurrentPrice(), "currentPrice") : null;
-        this.originalPrice = rule.hasOriginalPrice() ? source(rule.getOriginalPrice(), "originalPrice") : null;
+        this.name = rule.hasName() ? sources(rule.getName(), "name") : List.of();
+        this.imageUrl = rule.hasImageUrl() ? sources(rule.getImageUrl(), "imageUrl") : List.of();
+        this.currentPrice = rule.hasCurrentPrice() ? sources(rule.getCurrentPrice(), "currentPrice") : List.of();
+        this.originalPrice = rule.hasOriginalPrice() ? sources(rule.getOriginalPrice(), "originalPrice") : List.of();
         this.noDiscountWhenAbsent =
             rule.getAbsentOriginalPrice() == ExtractionRule.AbsentOriginalPrice.NO_DISCOUNT;
     }
@@ -161,18 +166,30 @@ public final class MallRule {
 
     /** 변환 함수가 null 을 돌려주면 값 불량이다. */
     private static <T> Field<T> read(
-        Source source,
+        List<Source> sources,
         Document document,
         Function<Element, Optional<JsonNode>> jsonOf,
         Function<Element, String> elementText,
         Function<String, T> fromText,
         Function<JsonNode, T> fromJson
     ) {
-        return switch (source) {
-            case null -> Field.unspecified();
-            case Css css -> readCss(css, document, elementText, fromText);
-            case Json json -> readJson(json, document, jsonOf, fromJson);
-        };
+        if (sources.isEmpty()) {
+            return Field.unspecified();
+        }
+        boolean sawInvalid = false;
+        for (Source source : sources) {
+            Field<T> field = switch (source) {
+                case Css css -> readCss(css, document, elementText, fromText);
+                case Json json -> readJson(json, document, jsonOf, fromJson);
+            };
+            if (field.isRead()) {
+                return field;
+            }
+            if (field.state() == State.INVALID) {
+                sawInvalid = true;
+            }
+        }
+        return sawInvalid ? Field.invalid() : Field.absent();
     }
 
     private static <T> Field<T> readCss(
@@ -289,6 +306,18 @@ public final class MallRule {
         return normalized;
     }
 
+    private static List<Source> sources(FieldSource source, String field) {
+        if (source.getSourceCase() != FieldSource.SourceCase.FIRST_OF) {
+            return List.of(source(source, field));
+        }
+        List<FieldSource> candidates = source.getFirstOf().getSourcesList();
+        if (candidates.size() < MIN_FIRST_OF_SOURCES || candidates.size() > MAX_FIRST_OF_SOURCES) {
+            throw new InvalidRuleException(field + " 의 firstOf 는 자리가 "
+                + MIN_FIRST_OF_SOURCES + "개 이상 " + MAX_FIRST_OF_SOURCES + "개 이하여야 한다");
+        }
+        return candidates.stream().map(candidate -> source(candidate, field)).toList();
+    }
+
     /** 출처가 빈 FieldSource 를 "자리 없음" 으로 읽지 않는다. 모르는 출처 종류를 실은 새 규칙이 여기 걸린다. */
     private static Source source(FieldSource source, String field) {
         return switch (source.getSourceCase()) {
@@ -300,6 +329,7 @@ public final class MallRule {
                 JsonSource json = source.getJson();
                 yield new Json(selector(json.getScript(), field), pointer(json.getPointer(), field));
             }
+            case FIRST_OF -> throw new InvalidRuleException(field + " 의 firstOf 안에 firstOf 가 있다");
             case SOURCE_NOT_SET -> throw new InvalidRuleException(field + " 의 출처가 비었다");
         };
     }

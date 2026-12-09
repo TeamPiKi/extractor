@@ -81,6 +81,46 @@ class RuleApplicationTest {
     }
 
     @Test
+    @DisplayName("정가 firstOf 는 모든 자리에 요소가 없을 때만 할인 없음으로 채운다")
+    void firstOfNoDiscountOnlyWhenEverySourceIsAbsent() {
+        String rule = """
+            {"host": "example.com",
+             "currentPrice": {"css": {"selector": ".price"}},
+             "originalPrice": {"firstOf": {"sources": [
+               {"css": {"selector": ".before"}}, {"css": {"selector": ".was"}}]}},
+             "absentOriginalPrice": "NO_DISCOUNT"}""";
+
+        RuleApplication noneFound = apply(rule, "<div class=\"price\">15,900원</div>", StructuredExtraction.Miss.NO_DATA);
+        RuleApplication secondBroken = apply(
+            rule,
+            "<div class=\"price\">15,900원</div><div class=\"was\">가격 문의</div>",
+            StructuredExtraction.Miss.NO_DATA
+        );
+
+        assertTrue(noneFound.noDiscountApplied());
+        assertEquals(15_900, noneFound.merged().originalPrice());
+        assertFalse(secondBroken.noDiscountApplied());
+        assertNull(secondBroken.merged().originalPrice());
+    }
+
+    @Test
+    @DisplayName("정가 firstOf 가 고른 값이 판매가보다 작으면 뒤 자리를 보지 않고 정가를 모름으로 둔다")
+    void firstOfDoesNotSearchPastAnImplausibleOriginalPrice() {
+        RuleApplication applied = apply(
+            """
+            {"host": "example.com",
+             "currentPrice": {"css": {"selector": ".price"}},
+             "originalPrice": {"firstOf": {"sources": [
+               {"css": {"selector": ".coupon"}}, {"css": {"selector": ".before"}}]}}}""",
+            "<div class=\"price\">15,900원</div><div class=\"coupon\">3,000원</div><div class=\"before\">20,000원</div>",
+            StructuredExtraction.Miss.NO_DATA
+        );
+
+        assertNull(applied.merged().originalPrice());
+        assertEquals(List.of("originalPrice"), applied.reading().unreadFields());
+    }
+
+    @Test
     @DisplayName("정가 요소는 있는데 금액을 못 읽으면 할인 없음으로 채우지 않고 정가를 모름으로 둔다")
     void invalidOriginalPriceIsNotNoDiscount() {
         RuleApplication applied = apply(
