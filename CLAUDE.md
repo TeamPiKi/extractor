@@ -4,7 +4,7 @@
 
 core(코틀린)에서 분리된 **상품 추출 서비스**다. 상품 URL(또는 S3 이미지)을 받아 fetch → 구조화 파싱(JSON-LD/OG) → LLM(Gemini) fallback → 정규화를 거쳐 추출 결과를 돌려준다. 단순 fetch 로 닿지 않는 호스트는 renderer(헤드리스 브라우저)가 거쳐 간 홉들을 받아 같은 파이프라인에 태운다 — 어느 홉을 쓸지 고르는 판단은 이 repo 가 한다.
 
-- **무상태.** DB 없음. 요청 사이에 남는 것은 몰별 규칙의 배포본뿐이다(infra `contracts/extraction-api.md` 7절). 상태를 더 넣고 싶어지면 설계 경고 신호다. 재시도·내구성·상태 전이는 호출자(core)의 몫이고, 스트림에서 처리되지 못한 요청을 이어받는 일만 여기서 한다(같은 문서 8절).
+- **무상태.** DB 없음. 요청 사이에 남는 것은 몰별 규칙과 추출 정책의 배포본뿐이다(infra `contracts/extraction-api.md` 0·7·8절). 상태를 더 넣고 싶어지면 설계 경고 신호다. 재시도·내구성·상태 전이는 호출자(core)의 몫이고, 스트림에서 처리되지 못한 요청을 이어받는 일만 여기서 한다(같은 문서 8절).
 - **소비자는 core 하나뿐.** 추출 요청은 Redis 스트림(`stream/`)과 HTTP 두 길로 오고, 관리자의 모델·규칙 프로브는 HTTP 로 온다. 공개 API 가 아니다. 보안그룹 내부망 전용, 인증 없음.
 - **계약의 정본은 infra 의 `contracts/`** 다(파일별 역할은 `docs/api-contract.md`). 모양을 바꿀 땐 infra 의 proto 를 먼저 고친다. HTTP 응답은 3갈래뿐이다: 2xx(성공) / 422+code(확정 실패) / 그 외 전부(일시 실패). 진화는 additive-only, 배포는 Extractor 먼저.
 - 렌더링 **방법론**은 private repo(renderer)에만 둔다. 이 repo(public)에는 renderer 의 이름·역할·호출 관계와 스택 표기(Chrome·JS 렌더)까지만 담고, 그 너머의 수단은 쓰지 않는다.

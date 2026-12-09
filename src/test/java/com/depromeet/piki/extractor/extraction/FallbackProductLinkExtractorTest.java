@@ -294,9 +294,7 @@ class FallbackProductLinkExtractorTest {
     @Test
     @DisplayName("plain 이 성공해도 READY 필수 필드가 비면 headless 로 에스컬레이트하고 INCOMPLETE_SNAPSHOT 으로 집계한다")
     void escalatesToHeadlessOnIncompleteSnapshot() {
-        // 부분 SSR SPA(카카오 톡딜): fetch 는 성공하고 이름·이미지는 있지만 가격이 문서에 없다. 이대로 끝내면
-        // 응답 경계에서 확정 실패가 되므로, 확정 전에 브라우저 DOM 으로 한 번 더 시도해야 HEADLESS_FIRST 정책이
-        // 정합성 조건이 아니라 최적화로 남는다.
+        // 부분 SSR SPA(카카오 톡딜): fetch 는 성공하고 이름·이미지는 있지만 가격이 문서에 없다.
         FakeStrategy plain = new FakeStrategy(l -> incomplete);
         ProductSnapshot headlessSnapshot =
             new ProductSnapshot(null, "톡딜 상품", "https://cdn.example.com/p.png", 23_900, null);
@@ -318,8 +316,7 @@ class FallbackProductLinkExtractorTest {
     @Test
     @DisplayName("불완전 승격의 headless 결과가 여전히 불완전하면 재승격 없이 그대로 반환하고 failed 로 집계한다")
     void incompleteEscalationReturnsHeadlessResultAsIs() {
-        // 확정 실패 판정은 응답 경계 한 곳이 진다 — 여기서 또 승격하면 루프 축이 생긴다. 다만 outcome 은
-        // "요청을 살렸는가"라, 예외 없이 반환됐어도 불완전(경계에서 확정 실패 예정)이면 success 로 세지 않는다.
+        // outcome 은 "완전한 READY 를 얻었는가"라 예외 없이 반환됐어도 불완전이면 success 로 세지 않는다.
         FakeStrategy plain = new FakeStrategy(l -> incomplete);
         FakeStrategy headless = new FakeStrategy(l -> incomplete);
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
@@ -336,16 +333,17 @@ class FallbackProductLinkExtractorTest {
 
 
     @Test
-    @DisplayName("불완전 승격에서 headless 가 escalatable 실패를 던져도 재진입 없이 전파하고 failed 로 집계한다")
-    void incompleteEscalationFailurePropagatesWithoutReentry() {
-        // headless 실패가 plain 의 catch 로 새면 headless 를 두 번 때린다 — 승격은 시도 1회로 바운드된다.
+    @DisplayName("불완전 승격에서 headless 가 실패하면 재진입 없이 plain 부분값으로 답하고 failed 로 집계한다")
+    void incompleteEscalationFailureFallsBackToPlainPartial() {
         FakeStrategy plain = new FakeStrategy(l -> incomplete);
         FakeStrategy headless = new FakeStrategy(l -> {
             throw PageFetchException.clientError(new RuntimeException("렌더 차단"));
         });
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
-        assertThrows(PageFetchException.class, () -> fallback(true, plain, headless, registry).extract(link, false, null, DeclaredIdentity.DEFAULT, BlockedDomains.NONE));
+        ProductSnapshot result = fallback(true, plain, headless, registry).extract(link, false, null, DeclaredIdentity.DEFAULT, BlockedDomains.NONE);
+
+        assertEquals(incomplete, result);
         assertEquals(1, headless.calls);
         assertEquals(
             1.0,
@@ -354,7 +352,40 @@ class FallbackProductLinkExtractorTest {
     }
 
     @Test
-    @DisplayName("headless 가 꺼져 있으면 불완전 plain 결과도 그대로 반환한다 (응답 경계가 확정 실패로 닫는 기존 계약)")
+    @DisplayName("불완전 승격 시점에 기한이 지났으면 headless 를 시작하지 않고 plain 부분값으로 답한다")
+    void incompleteEscalationPastDeadlineReturnsPlainPartial() {
+        FakeStrategy plain = new FakeStrategy(l -> incomplete);
+        FakeStrategy headless = new FakeStrategy(l -> {
+            throw new IllegalStateException("headless 는 호출되면 안 됨");
+        });
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        FallbackProductLinkExtractor extractor = fallback(true, plain, headless, registry);
+
+        ProductSnapshot result = ExtractionDeadline.within(
+            Duration.ZERO, () -> extractor.extract(link, false, null, DeclaredIdentity.DEFAULT, BlockedDomains.NONE));
+
+        assertEquals(incomplete, result);
+        assertEquals(0, headless.calls);
+        assertEquals(0, registry.find("product.extract.escalation").counters().size());
+    }
+
+    @Test
+    @DisplayName("불완전 승격에서 headless 가 계약 밖 예외(불변식 위반)를 던지면 부분값으로 덮지 않고 전파한다")
+    void incompleteEscalationPropagatesInvariantViolation() {
+        FakeStrategy plain = new FakeStrategy(l -> incomplete);
+        FakeStrategy headless = new FakeStrategy(l -> {
+            throw new IllegalStateException("렌더 응답 불변식 위반");
+        });
+
+        assertThrows(
+            IllegalStateException.class,
+            () -> fallback(true, plain, headless).extract(link, false, null, DeclaredIdentity.DEFAULT, BlockedDomains.NONE)
+        );
+        assertEquals(1, headless.calls);
+    }
+
+    @Test
+    @DisplayName("headless 가 꺼져 있으면 불완전 plain 결과도 그대로 반환한다")
     void headlessOffReturnsIncompleteAsIs() {
         FakeStrategy plain = new FakeStrategy(l -> incomplete);
         FakeStrategy headless = new FakeStrategy(l -> {
