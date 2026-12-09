@@ -4,6 +4,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.extraction.PageContent;
 import com.depromeet.piki.extractor.extraction.headless.RenderedHop;
 import com.depromeet.piki.extractor.extraction.http.PageFetchException;
@@ -27,6 +28,8 @@ import org.springframework.web.context.WebApplicationContext;
 class RuleProbeIntegrationTest extends IntegrationTestSupport {
 
     private static final String URL = "https://www.oliveyoung.co.kr/store/goods/1";
+
+    private static final String REDIRECTED = "https://www.musinsa.com/products/1";
 
     private static final String RENDERED = """
         <html><head><meta property="og:image" content="https://image.oliveyoung.co.kr/a.jpg"></head><body>
@@ -107,6 +110,40 @@ class RuleProbeIntegrationTest extends IntegrationTestSupport {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.matched").doesNotExist())
             .andExpect(jsonPath("$.noDiscountApplied").doesNotExist())
+            .andExpect(jsonPath("$.byCommon.currentPrice").value(299_000));
+    }
+
+    @Test
+    @DisplayName("렌더 지정만 적은 규칙은 입력 주소만 맞아도 대상으로 답한다")
+    void matchesRenderOnlyRuleByInputHost() throws Exception {
+        stubPageFetcher.build = link -> {
+            throw new IllegalStateException("렌더 지정 규칙은 정적 fetch 를 하지 않는다");
+        };
+        stubHeadlessRenderer.build = link ->
+            List.of(new RenderedHop(ProductLink.parse(REDIRECTED), 200, Map.of(), "", JSON_LD));
+
+        probe("{\"id\": 5, \"host\": \"oliveyoung.co.kr\", \"fetch\": \"RENDER\"}")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.matched").value(true))
+            .andExpect(jsonPath("$.byRule.currentPrice").doesNotExist())
+            .andExpect(jsonPath("$.discarded").doesNotExist())
+            .andExpect(jsonPath("$.byCommon.currentPrice").value(299_000))
+            .andExpect(jsonPath("$.finalUrl").value(REDIRECTED));
+    }
+
+    @Test
+    @DisplayName("읽을 자리를 적은 렌더 지정 규칙은 입력 주소만 맞으면 대상이 아니라고 답한다")
+    void rejectsReadingRuleMatchedOnlyByInputHost() throws Exception {
+        stubPageFetcher.build = link -> {
+            throw new IllegalStateException("렌더 지정 규칙은 정적 fetch 를 하지 않는다");
+        };
+        stubHeadlessRenderer.build = link ->
+            List.of(new RenderedHop(ProductLink.parse(REDIRECTED), 200, Map.of(), "", JSON_LD));
+
+        probe("""
+            {"id": 5, "host": "oliveyoung.co.kr", "fetch": "RENDER", "name": {"css": {"selector": "p"}}}""")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.matched").doesNotExist())
             .andExpect(jsonPath("$.byCommon.currentPrice").value(299_000));
     }
 
