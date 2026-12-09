@@ -1,5 +1,6 @@
 package com.depromeet.piki.extractor.extraction.rule;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -8,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.extraction.PageContent;
 import com.depromeet.piki.extractor.extraction.rule.RuleReading.State;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,7 +23,20 @@ class MallRuleTest {
 
     private static final ProductLink LINK = ProductLink.parse("https://www.oliveyoung.co.kr/store/goods/1");
 
+    private static final String CSS_THEN_JSON_PRICE = """
+        {"host": "oliveyoung.co.kr",
+         "originalPrice": {"firstOf": {"sources": [
+           {"css": {"selector": ".before"}},
+           {"json": {"script": "script#__NEXT_DATA__", "pointer": "/price"}}]}}}""";
+
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private static String headingNameFirstOf(int count) {
+        String sources = IntStream.rangeClosed(1, count)
+            .mapToObj(level -> "{\"css\": {\"selector\": \"h" + level + "\"}}")
+            .collect(Collectors.joining(", "));
+        return "{\"host\": \"a.com\", \"name\": {\"firstOf\": {\"sources\": [" + sources + "]}}}";
+    }
 
     private static Document document(String html) {
         return PageContent.of(LINK, html).document();
@@ -158,6 +174,80 @@ class MallRuleTest {
         assertEquals(State.INVALID, read(rule, """
             <html><body><script id="__NEXT_DATA__" type="application/json">{"price": 1000.5}</script>
             </body></html>""").originalPrice().state());
+    }
+
+    @Test
+    @DisplayName("firstOf 는 페이지 모양마다 읽히는 자리의 값을 쓰고, 둘 다 읽히면 앞 자리의 값을 쓴다")
+    void firstOfReadsFirstReadableSource() {
+        String rule = """
+            {"host": "oliveyoung.co.kr",
+             "originalPrice": {"firstOf": {"sources": [
+               {"json": {"script": "script#__NEXT_DATA__", "pointer": "/a/max_price_info/price"}},
+               {"json": {"script": "script#__NEXT_DATA__", "pointer": "/b/max_price/price"}}]}}}""";
+
+        assertEquals(129_000, read(rule, """
+            <html><body><script id="__NEXT_DATA__" type="application/json">
+            {"a": {"max_price_info": {"price": 129000}}}</script></body></html>""").originalPrice().value());
+        assertEquals(69_000, read(rule, """
+            <html><body><script id="__NEXT_DATA__" type="application/json">
+            {"b": {"max_price": {"price": 69000}}}</script></body></html>""").originalPrice().value());
+        assertEquals(129_000, read(rule, """
+            <html><body><script id="__NEXT_DATA__" type="application/json">
+            {"a": {"max_price_info": {"price": 129000}}, "b": {"max_price": {"price": 69000}}}</script></body></html>""")
+            .originalPrice().value());
+    }
+
+    @Test
+    @DisplayName("firstOf 는 값 불량인 자리를 건너뛰고 뒤 자리의 값을 읽는다")
+    void firstOfSkipsInvalidSource() {
+        RuleReading reading = read(CSS_THEN_JSON_PRICE, """
+            <html><body><div class="before">품절</div>
+            <script id="__NEXT_DATA__" type="application/json">{"price": 20000}</script></body></html>""");
+
+        assertEquals(20_000, reading.originalPrice().value());
+    }
+
+    @Test
+    @DisplayName("firstOf 에 읽힌 자리가 없으면 하나라도 값 불량일 때 값 불량, 모두 자리 없음일 때 자리 없음이다")
+    void firstOfMergesUnreadStates() {
+        assertEquals(State.INVALID, read(CSS_THEN_JSON_PRICE, """
+            <html><body><p>본문</p></body></html>""").originalPrice().state());
+        assertEquals(State.INVALID, read(CSS_THEN_JSON_PRICE, """
+            <html><body><div class="before">품절</div>
+            <script id="__NEXT_DATA__" type="application/json">{"price": null}</script></body></html>""")
+            .originalPrice().state());
+        assertEquals(State.ABSENT, read(CSS_THEN_JSON_PRICE, """
+            <html><body><script id="__NEXT_DATA__" type="application/json">{"price": null}</script></body></html>""")
+            .originalPrice().state());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {2, 5})
+    @DisplayName("firstOf 는 자리를 2개에서 5개까지 받는다")
+    void acceptsFirstOfWithinRange(int count) {
+        assertDoesNotThrow(() -> RuleFixtures.rule(headingNameFirstOf(count)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 6})
+    @DisplayName("firstOf 의 자리가 2개 미만이거나 5개를 넘으면 규칙을 만들지 않는다")
+    void rejectsFirstOfOutOfRange(int count) {
+        assertThrows(InvalidRuleException.class, () -> RuleFixtures.rule(headingNameFirstOf(count)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        """
+        {"host": "a.com", "name": {"firstOf": {}}}""",
+        """
+        {"host": "a.com", "name": {"firstOf": {"sources": [{"css": {"selector": "h1"}},
+          {"firstOf": {"sources": [{"css": {"selector": "h2"}}, {"css": {"selector": "h3"}}]}}]}}}""",
+        """
+        {"host": "a.com", "name": {"firstOf": {"sources": [{"css": {"selector": "h1"}}, {}]}}}""",
+    })
+    @DisplayName("firstOf 가 비었거나 안에 firstOf 나 빈 출처가 있으면 규칙을 만들지 않는다")
+    void rejectsMalformedFirstOf(String json) {
+        assertThrows(InvalidRuleException.class, () -> RuleFixtures.rule(json));
     }
 
     @Test
