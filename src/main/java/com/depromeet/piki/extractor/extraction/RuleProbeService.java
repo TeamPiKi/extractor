@@ -44,7 +44,7 @@ public class RuleProbeService {
         BlockedDomains blockedDomains
     ) {
         List<Outcome> outcomes = pages(rule, link, authorized, identity, blockedDomains).stream()
-            .map(page -> outcomeOf(rule, page))
+            .map(page -> outcomeOf(rule, link, page))
             .toList();
         // 실제 추출이 채택할 문서에 가깝게 고른다 — 규칙이 온전히 읽은 문서, 없으면 대상으로 판정한 문서
         return outcomes.stream()
@@ -81,11 +81,15 @@ public class RuleProbeService {
         return List.of(fetched);
     }
 
-    private Outcome outcomeOf(MallRule rule, PageContent page) {
+    private Outcome outcomeOf(MallRule rule, ProductLink link, PageContent page) {
         StructuredExtraction common = structuredDataExtractor.extract(page.document(), page.link());
+        // 단축링크의 규칙은 입력 주소만 맞는다. 실제 추출에서 그 규칙이 하는 일은 정적 fetch 를 건너뛰는 것뿐이라,
+        // 읽을 자리가 있는 규칙까지 대상으로 답하면 최종 주소에서는 쓰이지 않을 값을 읽힌 것처럼 보여 주게 된다
+        boolean target = rule.matches(page.finalUrl(), page.document())
+            || rule.onlySkipsStaticFetch() && rule.matchesHost(link);
         return new Outcome(
             page.finalUrl(),
-            rule.matches(page.finalUrl(), page.document())
+            target
                 ? RuleApplication.apply(rule, page, common, objectMapper)
                 : null,
             common instanceof StructuredExtraction.Extracted extracted ? extracted.snapshot() : null

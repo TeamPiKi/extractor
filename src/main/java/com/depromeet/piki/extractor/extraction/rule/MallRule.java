@@ -88,6 +88,16 @@ public final class MallRule {
         return render;
     }
 
+    /** 문서에서 읽을 자리도 선언도 없어, 하는 일이 정적 fetch 를 건너뛰는 것뿐이다. */
+    public boolean onlySkipsStaticFetch() {
+        return render
+            && name == null
+            && imageUrl == null
+            && currentPrice == null
+            && originalPrice == null
+            && !noDiscountWhenAbsent;
+    }
+
     boolean noDiscountWhenAbsent() {
         return noDiscountWhenAbsent;
     }
