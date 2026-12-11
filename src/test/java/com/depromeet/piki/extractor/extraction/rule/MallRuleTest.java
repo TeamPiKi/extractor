@@ -29,6 +29,9 @@ class MallRuleTest {
            {"css": {"selector": ".before"}},
            {"json": {"script": "script#__NEXT_DATA__", "pointer": "/price"}}]}}}""";
 
+    /** 정가는 판매가와 견줘야 읽히므로, 판매가 대조가 주제가 아닌 시험은 어느 정가보다 작은 공통 규칙 판매가를 준다. */
+    private static final int COMMON_CURRENT_PRICE = 1;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private static String headingNameFirstOf(int count) {
@@ -43,7 +46,11 @@ class MallRuleTest {
     }
 
     private RuleReading read(String ruleJson, String html) {
-        return RuleFixtures.rule(ruleJson).read(document(html), objectMapper);
+        return read(ruleJson, html, COMMON_CURRENT_PRICE);
+    }
+
+    private RuleReading read(String ruleJson, String html, Integer commonCurrentPrice) {
+        return RuleFixtures.rule(ruleJson).read(document(html), objectMapper, commonCurrentPrice);
     }
 
     private RuleReading readPrice(String priceText) {
@@ -205,6 +212,60 @@ class MallRuleTest {
             <script id="__NEXT_DATA__" type="application/json">{"price": 20000}</script></body></html>""");
 
         assertEquals(20_000, reading.originalPrice().value());
+    }
+
+    @Test
+    @DisplayName("firstOf 는 판매가보다 작은 정가를 읽은 자리를 값 불량으로 보고 뒤 자리의 값을 읽는다")
+    void firstOfSkipsOriginalPriceBelowCurrentPrice() {
+        String html = """
+            <html><body><div class="before">3,000원</div>
+            <script id="__NEXT_DATA__" type="application/json">{"price": 20000}</script></body></html>""";
+
+        assertEquals(20_000, read(CSS_THEN_JSON_PRICE, html, 15_900).originalPrice().value());
+        assertEquals(State.INVALID, read(CSS_THEN_JSON_PRICE, html, 25_000).originalPrice().state());
+    }
+
+    @Test
+    @DisplayName("판매가와 같은 정가는 읽는다")
+    void originalPriceEqualToCurrentPriceIsRead() {
+        RuleReading reading = read(CSS_THEN_JSON_PRICE, """
+            <html><body><div class="before">15,900원</div></body></html>""", 15_900);
+
+        assertEquals(15_900, reading.originalPrice().value());
+    }
+
+    @Test
+    @DisplayName("판매가보다 작은 정가를 읽은 자리와 자리 없음이 섞이면 값 불량이다")
+    void originalPriceBelowCurrentPriceMergesAsInvalid() {
+        RuleReading reading = read(CSS_THEN_JSON_PRICE, """
+            <html><body><div class="before">3,000원</div>
+            <script id="__NEXT_DATA__" type="application/json">{"price": null}</script></body></html>""", 15_900);
+
+        assertEquals(State.INVALID, reading.originalPrice().state());
+    }
+
+    @Test
+    @DisplayName("정가는 규칙이 읽은 판매가가 있으면 공통 규칙의 판매가 대신 그것과 견준다")
+    void originalPriceComparesWithRuleCurrentPriceFirst() {
+        String rule = """
+            {"host": "oliveyoung.co.kr",
+             "currentPrice": {"css": {"selector": ".price"}},
+             "originalPrice": {"css": {"selector": ".before"}}}""";
+
+        RuleReading reading = read(rule, """
+            <html><body><div class="price">15,900원</div><div class="before">12,000원</div></body></html>""", 9_900);
+
+        assertEquals(State.INVALID, reading.originalPrice().state());
+    }
+
+    @Test
+    @DisplayName("판매가를 규칙도 공통 규칙도 못 읽었으면 읽은 정가는 값 불량이다")
+    void originalPriceWithoutAnyCurrentPriceIsInvalid() {
+        RuleReading reading = read("""
+            {"host": "oliveyoung.co.kr", "originalPrice": {"css": {"selector": ".before"}}}""", """
+            <html><body><div class="before">20,000원</div></body></html>""", null);
+
+        assertEquals(State.INVALID, reading.originalPrice().state());
     }
 
     @Test

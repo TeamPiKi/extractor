@@ -104,8 +104,8 @@ class RuleApplicationTest {
     }
 
     @Test
-    @DisplayName("정가 firstOf 가 고른 값이 판매가보다 작으면 뒤 자리를 보지 않고 정가를 모름으로 둔다")
-    void firstOfDoesNotSearchPastAnImplausibleOriginalPrice() {
+    @DisplayName("정가 firstOf 는 판매가보다 작은 값을 읽은 자리를 건너뛰고 뒤 자리의 정가를 쓴다")
+    void firstOfSkipsAnImplausibleOriginalPrice() {
         RuleApplication applied = apply(
             """
             {"host": "example.com",
@@ -116,8 +116,37 @@ class RuleApplicationTest {
             StructuredExtraction.Miss.NO_DATA
         );
 
-        assertNull(applied.merged().originalPrice());
-        assertEquals(List.of("originalPrice"), applied.reading().unreadFields());
+        assertEquals(20_000, applied.merged().originalPrice());
+        assertEquals(List.of(), applied.reading().unreadFields());
+    }
+
+    @Test
+    @DisplayName("판매가 출처가 없는 규칙의 정가 firstOf 는 공통 규칙의 판매가와 견줘 자리를 고른다")
+    void firstOfComparesWithCommonCurrentPrice() {
+        String rule = """
+            {"host": "example.com",
+             "originalPrice": {"firstOf": {"sources": [
+               {"css": {"selector": ".coupon"}}, {"css": {"selector": ".before"}}]}},
+             "absentOriginalPrice": "NO_DISCOUNT"}""";
+        String body = "<div class=\"coupon\">3,000원</div><div class=\"before\">20,000원</div>";
+
+        RuleApplication withCommonPrice = apply(rule, body, common(15_900, null));
+        RuleApplication withoutAnyPrice = apply(rule, body, StructuredExtraction.Miss.NO_DATA);
+
+        assertEquals(20_000, withCommonPrice.merged().originalPrice());
+        assertNull(withoutAnyPrice.merged().originalPrice());
+        assertFalse(withoutAnyPrice.noDiscountApplied());
+        assertEquals(List.of("originalPrice"), withoutAnyPrice.reading().unreadFields());
+    }
+
+    @Test
+    @DisplayName("판매가 출처가 깨져 규칙을 버릴 때 견줄 판매가가 없으면 정가도 못 읽은 필드로 남긴다")
+    void discardedRuleReportsOriginalPriceUnreadWithoutCurrentPrice() {
+        RuleApplication applied = apply(
+            PRICE_RULE, "<div class=\"before\">20,000원</div>", StructuredExtraction.Miss.NO_DATA);
+
+        assertTrue(applied.discarded());
+        assertEquals(List.of("currentPrice", "originalPrice"), applied.reading().unreadFields());
     }
 
     @Test

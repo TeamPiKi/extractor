@@ -38,14 +38,14 @@ public record RuleReading(
             return state == State.READ;
         }
 
+        /** 규칙이 읽은 값이 공통 규칙의 값보다 먼저다(extraction-api.md 7절). */
+        public T valueOr(T commonValue) {
+            return isRead() ? value : commonValue;
+        }
+
         boolean unread() {
             return state == State.ABSENT || state == State.INVALID;
         }
-    }
-
-    /** 읽기는 했지만 신뢰 검증(판매가 이상)에 걸린 정가는 값 불량이다. */
-    RuleReading withOriginalPriceInvalid() {
-        return new RuleReading(name, imageUrl, currentPrice, Field.invalid());
     }
 
     /** 이름·이미지·판매가 가운데 출처를 적고도 못 읽은 것이 있으면 몰의 구조가 바뀐 것으로 본다. */
