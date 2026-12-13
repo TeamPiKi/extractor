@@ -129,19 +129,30 @@ public final class MallRule {
         return matchesHost(finalUrl) || matchesMarker(document);
     }
 
-    public RuleReading read(Document document, ObjectMapper objectMapper) {
+    /**
+     * @param commonCurrentPrice 규칙이 판매가를 못 읽었을 때 정가를 견주는 기준.
+     */
+    public RuleReading read(Document document, ObjectMapper objectMapper, Integer commonCurrentPrice) {
         String baseUri = document.baseUri();
         // 네 필드가 같은 스크립트를 가리키는 것이 보통이라 한 번만 파싱한다
         Map<Element, Optional<JsonNode>> parsedScripts = new IdentityHashMap<>();
         Function<Element, Optional<JsonNode>> jsonOf = script ->
             parsedScripts.computeIfAbsent(script, element -> parseJson(element, objectMapper));
+        Field<Integer> readCurrentPrice =
+            read(currentPrice, document, jsonOf, MallRule::spacedText, MallRule::amountOf, MallRule::amountOf);
+        Integer floor = readCurrentPrice.valueOr(commonCurrentPrice);
         return new RuleReading(
             read(name, document, jsonOf, element -> textOf(element.text().strip()), MallRule::textOf, MallRule::textOf),
             read(imageUrl, document, jsonOf, element -> textOf(element.text().strip()),
                 text -> imageOf(text, baseUri), node -> imageOf(node, baseUri)),
-            read(currentPrice, document, jsonOf, MallRule::spacedText, MallRule::amountOf, MallRule::amountOf),
-            read(originalPrice, document, jsonOf, MallRule::spacedText, MallRule::amountOf, MallRule::amountOf)
+            readCurrentPrice,
+            read(originalPrice, document, jsonOf, MallRule::spacedText,
+                text -> plausibleOriginal(amountOf(text), floor), node -> plausibleOriginal(amountOf(node), floor))
         );
+    }
+
+    private static Integer plausibleOriginal(Integer originalPrice, Integer currentPrice) {
+        return originalPrice != null && currentPrice != null && originalPrice >= currentPrice ? originalPrice : null;
     }
 
     private static Optional<JsonNode> parseJson(Element script, ObjectMapper objectMapper) {

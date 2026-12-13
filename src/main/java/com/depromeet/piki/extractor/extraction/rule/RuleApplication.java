@@ -30,25 +30,19 @@ public record RuleApplication(
         StructuredExtraction common,
         ObjectMapper objectMapper
     ) {
-        RuleReading reading = rule.read(page.document(), objectMapper);
+        ProductSnapshot base = common instanceof StructuredExtraction.Extracted extracted ? extracted.snapshot() : null;
+        Integer commonCurrentPrice = base == null ? null : base.currentPrice();
+        RuleReading reading = rule.read(page.document(), objectMapper, commonCurrentPrice);
         if (reading.brokenRequiredField()) {
             return discarded(rule, reading);
         }
-        ProductSnapshot base = common instanceof StructuredExtraction.Extracted extracted ? extracted.snapshot() : null;
-        Integer currentPrice = reading.currentPrice().isRead()
-            ? reading.currentPrice().value()
-            : base == null ? null : base.currentPrice();
+        Integer currentPrice = reading.currentPrice().valueOr(commonCurrentPrice);
         boolean commonHasOriginal = base != null && base.originalPrice() != null;
         // 판매가가 공통 규칙의 것과 다르면 공통 규칙의 정가는 다른 가격 쌍의 것일 수 있다
         Integer commonOriginal = commonHasOriginal && Objects.equals(base.currentPrice(), currentPrice)
             ? base.originalPrice()
             : null;
-        Integer ruleOriginal = reading.originalPrice().value();
-        boolean ruleOriginalTrusted = ruleOriginal != null && currentPrice != null && ruleOriginal >= currentPrice;
-        if (ruleOriginal != null && !ruleOriginalTrusted) {
-            reading = reading.withOriginalPriceInvalid();
-        }
-        Integer originalPrice = ruleOriginalTrusted ? ruleOriginal : commonOriginal;
+        Integer originalPrice = reading.originalPrice().valueOr(commonOriginal);
         // 공통 규칙이 정가를 찾은 문서는 "정가 자리가 없다" 가 아니다. 그 정가를 못 쓰는 경우에도 선언은 접는다
         boolean noDiscountApplied = rule.noDiscountWhenAbsent()
             && reading.originalPrice().state() != State.INVALID
@@ -58,8 +52,8 @@ public record RuleApplication(
         try {
             ProductSnapshot merged = ProductSnapshot.fromExtracted(
                 page.link(),
-                reading.name().isRead() ? reading.name().value() : base == null ? null : base.name(),
-                reading.imageUrl().isRead() ? reading.imageUrl().value() : base == null ? null : base.imageUrl(),
+                reading.name().valueOr(base == null ? null : base.name()),
+                reading.imageUrl().valueOr(base == null ? null : base.imageUrl()),
                 currentPrice,
                 noDiscountApplied ? currentPrice : originalPrice,
                 base == null ? null : base.currency()
