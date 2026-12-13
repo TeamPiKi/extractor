@@ -9,6 +9,8 @@ import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.domain.ProductSnapshot;
 import com.depromeet.piki.extractor.extraction.ExtractionDeadline;
 import com.depromeet.piki.extractor.extraction.ProductLinkExtractor;
+import com.depromeet.piki.extractor.extraction.rule.RuleSourceTrace;
+import com.depromeet.piki.extractor.extraction.rule.RuleSourceTrace.Traced;
 import com.depromeet.piki.extractor.image.ImageExtractionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,9 +58,9 @@ public class ExtractionController {
             link.safeLogString()
         );
         // 생략된 model 은 빈 문자열로 읽히고(proto3), 기본 모델 처리는 모델을 실제로 쓰는 GeminiHttpClient 가 한다.
-        ProductSnapshot snapshot = ExtractionDeadline.withinLinkBudget(() -> productLinkExtractor.extract(
-            link, request.getAuthorized(), request.getModel(), identity, blockedDomains));
-        return ExtractionResultMapper.from(snapshot);
+        Traced<ProductSnapshot> traced = RuleSourceTrace.collecting(() -> ExtractionDeadline.withinLinkBudget(
+            () -> productLinkExtractor.extract(link, request.getAuthorized(), request.getModel(), identity, blockedDomains)));
+        return ExtractionResultMapper.from(traced.value(), traced.ruleSourceIds());
     }
 
     @PostMapping("/image")

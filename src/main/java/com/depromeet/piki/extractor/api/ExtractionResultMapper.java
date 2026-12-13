@@ -17,6 +17,11 @@ public final class ExtractionResultMapper {
     }
 
     public static ExtractionResult from(ProductSnapshot snapshot) {
+        return from(snapshot, "");
+    }
+
+    /** @param ruleSourceIds 계약의 rule_source_ids 표기({@code RuleSourceTrace.Traced}). */
+    public static ExtractionResult from(ProductSnapshot snapshot, String ruleSourceIds) {
         // 두 경로 모두 withOrigin 을 거치므로 이 경고는 새 경로가 표기를 빠뜨렸다는 트립와이어다.
         if (snapshot.method() == null) {
             log.warn("extraction response without method - origin marking missed");
@@ -51,6 +56,6 @@ public final class ExtractionResultMapper {
             // 이름이 어긋나면 여기서 터진다 - ExtractionMethodContractTest 가 먼저 잡는다.
             result.setMethod(ExtractionMethod.valueOf(snapshot.method().name()));
         }
-        return result.build();
+        return result.setRuleSourceIds(ruleSourceIds).build();
     }
 }

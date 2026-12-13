@@ -8,9 +8,11 @@ import com.depromeet.piki.extractor.extraction.gemini.GeminiApiException;
 import com.depromeet.piki.extractor.extraction.rule.MallRule;
 import com.depromeet.piki.extractor.extraction.rule.MallRuleSource;
 import com.depromeet.piki.extractor.extraction.rule.RuleApplication;
+import com.depromeet.piki.extractor.extraction.rule.RuleSourceTrace;
 import com.depromeet.piki.extractor.extraction.structured.StructuredDataExtractor;
 import com.depromeet.piki.extractor.extraction.structured.StructuredExtraction;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import lombok.RequiredArgsConstructor;
@@ -157,6 +159,7 @@ public class HtmlSnapshotPipeline {
         // baseUri 는 html 의 출처인 최종 URL 기준 — redirect 를 따라갔으면 원본 link 와 host 가 다를 수 있다.
         Document document = page.document();
         logRule(parsed.applied(), page);
+        RuleSourceTrace.documentUsed(parsed.applied() == null ? List.of() : parsed.applied().usedSourceIds());
 
         // 게이트 판정은 sanitize(GeminiHtmlExtractor) 전이어야 한다 — sanitize 는 공유 Document 에서 script 를
         // 제거하므로, 순서가 뒤집히면 데이터 script 존재 판정이 깨진다.

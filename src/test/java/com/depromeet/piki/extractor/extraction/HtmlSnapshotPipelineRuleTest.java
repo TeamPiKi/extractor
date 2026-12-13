@@ -12,6 +12,8 @@ import com.depromeet.piki.extractor.extraction.gemini.GeminiExtractionResult;
 import com.depromeet.piki.extractor.extraction.gemini.GeminiOriginalPriceResult;
 import com.depromeet.piki.extractor.extraction.rule.MallRules;
 import com.depromeet.piki.extractor.extraction.rule.RuleFixtures;
+import com.depromeet.piki.extractor.extraction.rule.RuleSourceTrace;
+import com.depromeet.piki.extractor.extraction.rule.RuleSourceTrace.Traced;
 import com.depromeet.piki.extractor.extraction.structured.StructuredDataExtractor;
 import com.depromeet.piki.extractor.extraction.structured.StructuredExtraction;
 import com.depromeet.piki.extractor.support.StubGeminiClient;
@@ -94,6 +96,28 @@ class HtmlSnapshotPipelineRuleTest {
         assertEquals(299_000, snapshot.currentPrice());
         // 버린 규칙의 할인 없음 선언은 적용되지 않는다
         assertNull(snapshot.originalPrice());
+    }
+
+    @Test
+    @DisplayName("규칙이 값을 읽은 자리의 id 를 모으고, 할인 없음 선언이 채운 정가와 버린 규칙의 자리는 모으지 않는다")
+    void collectsIdsOfSourcesTheRuleRead() {
+        String rule = """
+            {"id": 3, "host": "oliveyoung.co.kr",
+             "name": {"css": {"selector": "h3[class*='GoodsDetailInfo_title__']"}, "id": "n"},
+             "imageUrl": {"css": {"selector": "meta[property='og:image']", "attribute": "content"}, "id": "i"},
+             "currentPrice": {"css": {"selector": "[class^='GoodsDetailInfo_price__'] span"}, "id": "c"},
+             "originalPrice": {"css": {"selector": "[class*='GoodsDetailInfo_price-before'] span"}, "id": "o"},
+             "absentOriginalPrice": "NO_DISCOUNT"}""";
+
+        Traced<ProductSnapshot> applied =
+            RuleSourceTrace.collecting(() -> extract(RuleFixtures.rules(rule), RENDERED_NO_DISCOUNT));
+        stubGemini.build = request -> new GeminiOriginalPriceResult(null);
+        Traced<ProductSnapshot> discarded =
+            RuleSourceTrace.collecting(() -> extract(RuleFixtures.rules(rule), JSON_LD_WITHOUT_ORIGINAL));
+
+        assertEquals(15_900, applied.value().originalPrice());
+        assertEquals("n i c", applied.ruleSourceIds());
+        assertEquals("", discarded.ruleSourceIds());
     }
 
     @Test

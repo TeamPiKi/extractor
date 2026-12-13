@@ -2,6 +2,7 @@ package com.depromeet.piki.extractor.extraction.rule;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * 규칙 하나가 문서 한 장에서 읽은 것. 못 읽음을 자리 없음(ABSENT)과 값 불량(INVALID)으로 가르는 이유는
@@ -16,22 +17,27 @@ public record RuleReading(
 
     public enum State { UNSPECIFIED, READ, ABSENT, INVALID }
 
-    public record Field<T>(State state, T value) {
+    /** @param sourceId 값을 쓴 자리의 FieldSource.id. 읽지 못했거나 호출자가 붙이지 않았으면 빈 문자열. */
+    public record Field<T>(State state, T value, String sourceId) {
 
         static <T> Field<T> unspecified() {
-            return new Field<>(State.UNSPECIFIED, null);
+            return new Field<>(State.UNSPECIFIED, null, "");
         }
 
         static <T> Field<T> read(T value) {
-            return new Field<>(State.READ, value);
+            return new Field<>(State.READ, value, "");
         }
 
         static <T> Field<T> absent() {
-            return new Field<>(State.ABSENT, null);
+            return new Field<>(State.ABSENT, null, "");
         }
 
         static <T> Field<T> invalid() {
-            return new Field<>(State.INVALID, null);
+            return new Field<>(State.INVALID, null, "");
+        }
+
+        Field<T> from(String id) {
+            return new Field<>(state, value, id);
         }
 
         public boolean isRead() {
@@ -46,6 +52,14 @@ public record RuleReading(
         boolean unread() {
             return state == State.ABSENT || state == State.INVALID;
         }
+    }
+
+    /** 규칙의 값이 버려지지 않으면 읽은 값은 모두 쓰인다(extraction-api.md 7절). */
+    public List<String> readSourceIds() {
+        return Stream.of(name, imageUrl, currentPrice, originalPrice)
+            .filter(field -> field.isRead() && !field.sourceId().isEmpty())
+            .map(Field::sourceId)
+            .toList();
     }
 
     /** 이름·이미지·판매가 가운데 출처를 적고도 못 읽은 것이 있으면 몰의 구조가 바뀐 것으로 본다. */

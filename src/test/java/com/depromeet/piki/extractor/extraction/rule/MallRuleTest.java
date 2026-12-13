@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.depromeet.piki.extractor.domain.ProductLink;
 import com.depromeet.piki.extractor.extraction.PageContent;
 import com.depromeet.piki.extractor.extraction.rule.RuleReading.State;
+import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.jsoup.nodes.Document;
@@ -223,6 +224,27 @@ class MallRuleTest {
 
         assertEquals(20_000, read(CSS_THEN_JSON_PRICE, html, 15_900).originalPrice().value());
         assertEquals(State.INVALID, read(CSS_THEN_JSON_PRICE, html, 25_000).originalPrice().state());
+    }
+
+    @Test
+    @DisplayName("값을 쓴 자리의 id 만 남기고 건너뛴 자리와 못 읽은 필드의 id 는 남기지 않는다")
+    void readKeepsIdOfTheSourceThatWon() {
+        String rule = """
+            {"host": "oliveyoung.co.kr",
+             "name": {"css": {"selector": "h1"}, "id": "n1"},
+             "imageUrl": {"css": {"selector": "img", "attribute": "src"}, "id": "i1"},
+             "originalPrice": {"firstOf": {"sources": [
+               {"css": {"selector": ".before"}, "id": "o1"},
+               {"json": {"script": "script#__NEXT_DATA__", "pointer": "/price"}, "id": "o2"}]}}}""";
+        String html = """
+            <html><body><h1>토너</h1><div class="before">3,000원</div>
+            <script id="__NEXT_DATA__" type="application/json">{"price": 20000}</script></body></html>""";
+
+        RuleReading reading = read(rule, html, 15_900);
+
+        assertEquals("o2", reading.originalPrice().sourceId());
+        assertEquals("", reading.imageUrl().sourceId());
+        assertEquals(List.of("n1", "o2"), reading.readSourceIds());
     }
 
     @Test
