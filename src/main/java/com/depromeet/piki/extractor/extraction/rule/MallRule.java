@@ -45,12 +45,13 @@ public final class MallRule {
     private static final int MAX_FIRST_OF_SOURCES = 5;
 
     private sealed interface Source permits Css, Json {
+        String id();
     }
 
-    private record Css(Evaluator selector, String attribute) implements Source {
+    private record Css(Evaluator selector, String attribute, String id) implements Source {
     }
 
-    private record Json(Evaluator script, JsonPointer pointer) implements Source {
+    private record Json(Evaluator script, JsonPointer pointer, String id) implements Source {
     }
 
     private final long id;
@@ -194,7 +195,7 @@ public final class MallRule {
                 case Json json -> readJson(json, document, jsonOf, fromJson);
             };
             if (field.isRead()) {
-                return field;
+                return field.from(source.id());
             }
             if (field.state() == State.INVALID) {
                 sawInvalid = true;
@@ -334,11 +335,11 @@ public final class MallRule {
         return switch (source.getSourceCase()) {
             case CSS -> {
                 CssSource css = source.getCss();
-                yield new Css(selector(css.getSelector(), field), css.getAttribute().strip());
+                yield new Css(selector(css.getSelector(), field), css.getAttribute().strip(), source.getId());
             }
             case JSON -> {
                 JsonSource json = source.getJson();
-                yield new Json(selector(json.getScript(), field), pointer(json.getPointer(), field));
+                yield new Json(selector(json.getScript(), field), pointer(json.getPointer(), field), source.getId());
             }
             case FIRST_OF -> throw new InvalidRuleException(field + " 의 firstOf 안에 firstOf 가 있다");
             case SOURCE_NOT_SET -> throw new InvalidRuleException(field + " 의 출처가 비었다");

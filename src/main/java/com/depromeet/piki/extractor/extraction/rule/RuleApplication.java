@@ -5,6 +5,7 @@ import com.depromeet.piki.extractor.domain.ProductSnapshotException;
 import com.depromeet.piki.extractor.extraction.PageContent;
 import com.depromeet.piki.extractor.extraction.rule.RuleReading.State;
 import com.depromeet.piki.extractor.extraction.structured.StructuredExtraction;
+import java.util.List;
 import java.util.Objects;
 import tools.jackson.databind.ObjectMapper;
 
@@ -62,6 +63,11 @@ public record RuleApplication(
         } catch (ProductSnapshotException e) {
             return discarded(rule, reading);
         }
+    }
+
+    /** 규칙의 값을 버렸으면 읽은 자리도 쓰이지 않았다. */
+    public List<String> usedSourceIds() {
+        return discarded ? List.of() : reading.readSourceIds();
     }
 
     private static RuleApplication discarded(MallRule rule, RuleReading reading) {

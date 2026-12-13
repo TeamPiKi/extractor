@@ -13,6 +13,8 @@ import com.depromeet.piki.extractor.extraction.archive.PageArchive;
 import com.depromeet.piki.extractor.extraction.archive.PageOutcome;
 import com.depromeet.piki.extractor.extraction.archive.PageRecording;
 import com.depromeet.piki.extractor.extraction.archive.PageTrace;
+import com.depromeet.piki.extractor.extraction.rule.RuleSourceTrace;
+import com.depromeet.piki.extractor.extraction.rule.RuleSourceTrace.Traced;
 import com.depromeet.piki.extractor.image.ImageExtractionService;
 import com.google.protobuf.Descriptors.EnumValueDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
@@ -48,8 +50,10 @@ public class ParseRequestProcessor {
         }
         Optional<PageRecording> recording = recordingFor(request, source);
         try {
-            ProductSnapshot snapshot = extract(requestId.getAsLong(), request, policy, source, recording);
-            ExtractionResult extracted = ExtractionResultMapper.from(snapshot);
+            Traced<ProductSnapshot> traced =
+                RuleSourceTrace.collecting(() -> extract(requestId.getAsLong(), request, policy, source, recording));
+            ProductSnapshot snapshot = traced.value();
+            ExtractionResult extracted = ExtractionResultMapper.from(snapshot, traced.ruleSourceIds());
             recording.ifPresent(pages -> pageArchive.store(pages, PageOutcome.ready(snapshot)));
             return Optional.of(succeeded(requestId.getAsLong(), extracted));
         } catch (ExtractionException e) {
@@ -140,8 +144,8 @@ public class ParseRequestProcessor {
         }
     }
 
-    /** 계약의 같은 이름 필드로 옮긴다. 필드가 늘어도 여기서 컴파일이 깨지지 않아 ParseRequestProcessorIntegrationTest 가 대조한다. */
-    private static Map<String, String> succeeded(long requestId, ExtractionResult extracted) {
+    /** 계약의 같은 이름 필드로 옮긴다. 필드가 늘어도 여기서 컴파일이 깨지지 않아 ParseRequestProcessorTest 가 대조한다. */
+    static Map<String, String> succeeded(long requestId, ExtractionResult extracted) {
         ParseResult.Builder result = ParseResult.newBuilder()
             .setRequestId(requestId)
             .setCode(ParseStreamContract.CODE_OK)
@@ -164,6 +168,7 @@ public class ParseRequestProcessor {
         if (extracted.hasFinalUrl()) {
             result.setFinalUrl(extracted.getFinalUrl());
         }
+        result.setRuleSourceIds(extracted.getRuleSourceIds());
         return fieldsOf(result.build());
     }
 

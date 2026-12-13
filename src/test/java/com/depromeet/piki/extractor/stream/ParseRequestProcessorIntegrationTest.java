@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.depromeet.piki.contracts.extraction.v1.ExtractionResult;
-import com.depromeet.piki.contracts.extraction.v1.ParseResult;
 import com.depromeet.piki.extractor.common.storage.StoredImage;
 import com.depromeet.piki.extractor.support.TestImages;
 import com.depromeet.piki.extractor.extraction.PageContent;
@@ -18,7 +16,6 @@ import com.depromeet.piki.extractor.support.StubImageStorage;
 import com.depromeet.piki.extractor.support.StubPageArchiveWriter;
 import com.depromeet.piki.extractor.extraction.archive.PageTrace;
 import com.depromeet.piki.extractor.support.StubPageFetcher;
-import com.google.protobuf.Descriptors.FieldDescriptor;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -86,11 +83,6 @@ class ParseRequestProcessorIntegrationTest extends IntegrationTestSupport {
         assertEquals("https://shop.example.com/p/1", result.get("finalUrl"));
         assertEquals("STRUCTURED", result.get("method"));
         assertEquals("49000", result.get("originalPrice"));
-        // HTTP 성공 응답의 필드가 늘었는데 스트림 결과로 옮기지 않으면 여기서 깨진다. 둘이 더 많은 것은 requestId 와 code
-        assertEquals(ExtractionResult.getDescriptor().getFields().size() + 2, result.size());
-        for (FieldDescriptor field : ExtractionResult.getDescriptor().getFields()) {
-            assertEquals(field.getType(), ParseResult.getDescriptor().findFieldByName(field.getName()).getType(), field.getName());
-        }
     }
 
     @Test
