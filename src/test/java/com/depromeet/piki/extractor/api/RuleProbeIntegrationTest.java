@@ -102,6 +102,36 @@ class RuleProbeIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("자리마다 이름을 적은 규칙은 값을 읽은 자리의 이름만 돌려준다")
+    void reportsSourcesThatRead() throws Exception {
+        stubPageFetcher.build = link -> PageContent.of(link, JSON_LD.replace("<p>", "<del>350,000</del><p>"));
+
+        probe("""
+            {"id": 5, "host": "oliveyoung.co.kr", "originalPrice": {"firstOf": {"sources": [
+              {"css": {"selector": ".no-such"}, "id": "gone"},
+              {"css": {"selector": "del"}, "id": "strike"},
+              {"css": {"selector": "p"}, "id": "after"}]}}}""")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.byRule.originalPrice").value(350_000))
+            .andExpect(jsonPath("$.ruleSourceIds.length()").value(1))
+            .andExpect(jsonPath("$.ruleSourceIds[0]").value("strike"));
+    }
+
+    @Test
+    @DisplayName("값이 버려지는 규칙은 읽은 자리 이름을 돌려주지 않는다")
+    void reportsNoSourcesWhenDiscarded() throws Exception {
+        stubPageFetcher.build = link -> PageContent.of(link, JSON_LD);
+
+        probe("""
+            {"id": 5, "host": "oliveyoung.co.kr",
+             "name": {"css": {"selector": "p"}, "id": "n"},
+             "currentPrice": {"css": {"selector": ".no-such"}, "id": "c"}}""")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.discarded").value(true))
+            .andExpect(jsonPath("$.ruleSourceIds").doesNotExist());
+    }
+
+    @Test
     @DisplayName("규칙의 대상이 아닌 페이지면 matched 없이 공통 규칙이 읽은 값만 준다")
     void reportsUnmatchedRule() throws Exception {
         stubPageFetcher.build = link -> PageContent.of(link, JSON_LD);
