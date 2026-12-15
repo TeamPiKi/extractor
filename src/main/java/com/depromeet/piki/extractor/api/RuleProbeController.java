@@ -65,6 +65,7 @@ public class RuleProbeController {
             .addAllUnreadFields(applied.reading().unreadFields())
             .setDiscarded(applied.discarded())
             .setNoDiscountApplied(applied.noDiscountApplied())
+            .addAllRuleSourceIds(applied.usedSourceIds())
             .build();
     }
 
