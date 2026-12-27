@@ -13,6 +13,7 @@ import com.depromeet.piki.extractor.extraction.http.PageFetchException;
 import com.depromeet.piki.extractor.extraction.structured.StructuredExtraction;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -92,7 +93,12 @@ public class HeadlessProductLinkExtractor implements LinkExtractionStrategy {
             return extractChosen(chosen, link, hops, blocked, timing, model);
         }
         if (blocked) {
-            log.warn("headless hops unusable blocked=true hops={} url={}", hops.size(), link.safeLogString());
+            log.warn(
+                "headless hops unusable blocked=true hops={} signals=[{}] url={}",
+                hops.size(),
+                hops.stream().map(hop -> describeSignal(link, hop)).collect(Collectors.joining("; ")),
+                link.safeLogString()
+            );
             throw HeadlessRenderException.blocked();
         }
         if (rootLanded) {
@@ -101,6 +107,11 @@ public class HeadlessProductLinkExtractor implements LinkExtractionStrategy {
         }
         log.warn("headless hops unusable blocked=false hops={} url={}", hops.size(), link.safeLogString());
         throw HeadlessRenderException.upstream("렌더 HTML 이 없다", null);
+    }
+
+    private static String describeSignal(ProductLink link, RenderedHop hop) {
+        String html = hop.body().isBlank() ? hop.dom() : hop.body();
+        return HeadlessBlockSignal.describe(hop.status(), hop.headers(), PageContent.of(link, html, hop.url()).document());
     }
 
     /** title 은 페이지 본문이라 남기지 않는다. 비상품 홉 착지가 로그인 요구인지 차단 뒤인지는 앞 홉 status 열로 가른다. */
